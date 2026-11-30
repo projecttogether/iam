@@ -7,7 +7,7 @@ import type { Role, User } from "../db/schema";
 import { currentSession } from "../auth/session";
 import { logger } from "../logger";
 import type { AppEnv } from "./env";
-import { AppError, badRequest, parseWith, unauthorized } from "./errors";
+import { badRequest, forbidden, notFound, parseWith, unauthorized } from "../core/errors";
 
 export const requestId: MiddlewareHandler<AppEnv> = async (c, next) => {
   const incoming = c.req.header("x-request-id");
@@ -56,7 +56,7 @@ export const sameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const origin = c.req.header("origin");
   const allowed = new URL(config().APP_URL).origin;
   if (origin ? origin !== allowed : c.req.header("sec-fetch-site") !== "same-origin") {
-    throw new AppError(403, "forbidden", "Cross-site request rejected");
+    throw forbidden("Cross-site request rejected");
   }
   await next();
 };
@@ -74,7 +74,7 @@ export function hasRole(user: Pick<User, "role" | "isActive"> | null, role: Role
 export function requireRole(c: Context<AppEnv>, role: Role): User {
   const user = c.get("user");
   if (!user) throw unauthorized();
-  if (!hasRole(user, role)) throw new AppError(403, "forbidden", "Your role does not allow this.");
+  if (!hasRole(user, role)) throw forbidden("Your role does not allow this.");
   return user;
 }
 
@@ -99,6 +99,6 @@ export function queryOf<T extends z.ZodType, E extends Env>(c: Context<E>, schem
 /** A route parameter that must be a positive integer ID (404 otherwise, like an unknown one). */
 export function idParam<E extends Env>(c: Context<E>, name = "id"): number {
   const value = c.req.param(name) ?? "";
-  if (!/^[1-9][0-9]{0,15}$/.test(value)) throw new AppError(404, "not_found", "Not found");
+  if (!/^[1-9][0-9]{0,15}$/.test(value)) throw notFound("Not found");
   return Number(value);
 }

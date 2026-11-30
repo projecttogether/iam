@@ -4,7 +4,7 @@ import {
   ConfigurationError,
   SYNC_INTERVAL_FIELD,
   TransientError,
-  displayName,
+  who,
   ensureResult,
   externalAccount,
   externalGroup,
@@ -18,6 +18,7 @@ import {
   type TestResult,
 } from "./base";
 import type { HttpClient, RequestOptions } from "./http";
+import { flag, isRecord, normalize, quote, str, truthy, type Json } from "./json";
 
 /**
  * Relution (mobile device management): users and group memberships.
@@ -61,44 +62,9 @@ const NEEDS_EMAIL = "A Relution account needs the person's work email.";
 const LOCKED =
   "The Relution user is locked. Nothing was changed. Unlock it in Relution, then run the job again.";
 
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Python's truthiness: empty lists and objects count as nothing too. */
-function truthy(value: unknown): boolean {
-  if (Array.isArray(value)) return value.length > 0;
-  if (isRecord(value)) return Object.keys(value).length > 0;
-  return Boolean(value);
-}
-
-function flag(value: unknown): boolean {
-  if (typeof value === "string") return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
-  return Boolean(value);
-}
-
-function normalize(value: string): string {
-  return (value || "").trim().toLowerCase();
-}
-
-/** `value or ""` as text. */
-function str(value: unknown): string {
-  return truthy(value) ? String(value) : "";
-}
-
 function entityId(item: Json): string {
   const value = truthy(item.uuid) ? item.uuid : item.id;
   return truthy(value) ? String(value) : "";
-}
-
-/** A path segment, percent-encoded like Python's quote(value, safe=''). */
-function quote(value: string): string {
-  return encodeURIComponent(value).replace(
-    /[!'()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
 }
 
 export function userIsActive(user: Json): boolean {
@@ -170,6 +136,7 @@ export class RelutionAdapter extends Adapter {
     "memberships, and deactivates users on offboarding. Never deletes users, so " +
     "enrolled devices are not affected.";
   static override readonly supportsGroups = true;
+  static override readonly importsGroups = true;
   static override readonly removeGroupsOnDisable = false;
   static override readonly groupLabel = "Relution groups";
   static override readonly fields = [
@@ -197,10 +164,6 @@ export class RelutionAdapter extends Adapter {
     field("managed_apple_id", "Use the work email as managed Apple ID", { kind: "bool", default: true }),
     SYNC_INTERVAL_FIELD,
   ];
-
-  /** Whether each user read so far is activated (even if locked), and whether it is locked. */
-  private readonly activated = new Map<string, boolean>();
-  private readonly locked = new Map<string, boolean>();
 
   // -- HTTP ------------------------------------------------------------------
 
@@ -319,8 +282,6 @@ export class RelutionAdapter extends Adapter {
   }
 
   private toAccount(user: Json): ExternalAccount {
-    this.activated.set(entityId(user), canSignInLater(user));
-    this.locked.set(entityId(user), user.locked === true);
     const ids = membershipIdsEmbedded(user);
     return externalAccount(entityId(user), {
       username: str(user.name),
@@ -450,19 +411,21 @@ export class RelutionAdapter extends Adapter {
     const plan = await super.planEnsure(spec, account);
     if (plan.change === "create" && !normalize(spec.email)) {
       plan.refusal = NEEDS_EMAIL;
-    } else if (plan.change === "reactivate" && account !== null && this.locked.get(account.externalId)) {
+    } else if (plan.change === "reactivate" && account !== null) {
+      const user = await this.getUser(account.externalId);
       // Activating does not unlock: a person decides why it is locked.
-      plan.refusal = LOCKED;
+      if (user !== null && user.locked === true) plan.refusal = LOCKED;
     }
     return plan;
   }
 
   override async planDisable(spec: AccountSpec, account: ExternalAccount | null): Promise<AccountPlan> {
     const plan = await super.planDisable(spec, account);
-    if (plan.change === "already disabled" && account !== null && this.activated.get(account.externalId)) {
+    if (plan.change === "already disabled" && account !== null) {
+      const user = await this.getUser(account.externalId);
       // A locked user counts as inactive but stays activated: unlocking it
       // would let the person in again.
-      plan.change = "disable";
+      if (user !== null && canSignInLater(user)) plan.change = "disable";
     }
     return plan;
   }
@@ -545,15 +508,14 @@ export class RelutionAdapter extends Adapter {
   }
 
   override manualInstructions(action: JobActionName, spec: AccountSpec, groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
     if (action === "disable_account") {
       return (
-        `In Relution, deactivate the user of ${who}. Do not delete the user: that ` +
+        `In Relution, deactivate the user of ${who(spec)}. Do not delete the user: that ` +
         "also affects the enrolled devices. Retire devices separately."
       );
     }
     const lines = [
-      `In Relution, make sure ${who} has an activated, SSO-only user with the work email as login name.`,
+      `In Relution, make sure ${who(spec)} has an activated, SSO-only user with the work email as login name.`,
     ];
     if (groups.length > 0) lines.push(`Relution groups: ${groups.join(", ")}.`);
     return lines.join("\n");

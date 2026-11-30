@@ -2,7 +2,7 @@ import {
   Adapter,
   AdapterError,
   SYNC_INTERVAL_FIELD,
-  displayName,
+  who,
   ensureResult,
   externalAccount,
   externalGroup,
@@ -16,6 +16,7 @@ import {
   type TestResult,
 } from "./base";
 import { type HttpClient, type HttpResponse } from "./http";
+import { asRecord, flag, isRecord, isSet, quote, type Json } from "./json";
 
 /** HubSpot users and teams, through the Settings Users API. */
 
@@ -38,29 +39,9 @@ const INACTIVE_STATES = new Set([
   "suspended",
 ]);
 
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function asRecord(value: unknown): Json {
-  return isRecord(value) ? value : {};
-}
-
-/** Whether a value is a team ID (Python: not in (None, "")). */
-function isSet(value: unknown): boolean {
-  return value !== null && value !== undefined && value !== "";
-}
-
 /** Whether a user answer holds anything (an empty object reads as no user). */
 function present(user: Json | null): user is Json {
   return user !== null && Object.keys(user).length > 0;
-}
-
-function flag(value: unknown): boolean {
-  if (typeof value === "string") return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
-  return Boolean(value);
 }
 
 function isActive(user: Json): boolean {
@@ -70,14 +51,6 @@ function isActive(user: Json): boolean {
   return !states.some((state) => state && INACTIVE_STATES.has(String(state).trim().toLowerCase()));
 }
 
-/** A path segment, percent-encoded like Python's quote(value, safe=''). */
-function quote(value: string): string {
-  return encodeURIComponent(value).replace(
-    /[!'()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
-
 export class HubSpotAdapter extends Adapter {
   static override readonly slug = "hubspot";
   static override readonly label = "HubSpot";
@@ -85,6 +58,7 @@ export class HubSpotAdapter extends Adapter {
     "Invites HubSpot users, puts them in teams and removes them when access ends. " +
     "Seats and permission sets stay with HubSpot admins.";
   static override readonly supportsGroups = true;
+  static override readonly importsGroups = true;
   static override readonly groupLabel = "Teams";
   /** Removing the user ends its team memberships too. */
   static override readonly removeGroupsOnDisable = false;
@@ -373,14 +347,13 @@ export class HubSpotAdapter extends Adapter {
   }
 
   override manualInstructions(action: JobActionName, spec: AccountSpec, groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
     if (action === "disable_account") {
       return (
-        `In HubSpot, reassign the paid seat and owned records of ${who}, then remove ` +
+        `In HubSpot, reassign the paid seat and owned records of ${who(spec)}, then remove ` +
         "or deactivate the user."
       );
     }
-    const lines = [`Invite ${who} to HubSpot or make sure the user is active.`];
+    const lines = [`Invite ${who(spec)} to HubSpot or make sure the user is active.`];
     if (groups.length > 0) lines.push(`Teams: ${groups.join(", ")}.`);
     lines.push("Assign the seat and permission set the person needs.");
     return lines.join("\n");

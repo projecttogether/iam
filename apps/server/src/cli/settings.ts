@@ -1,14 +1,14 @@
 import { asc, eq } from "drizzle-orm";
 import { connectionInputSchema, settingsInputSchema } from "@iam/shared/api/iam";
 import { AdapterKind, type AdapterClass } from "../adapters/base";
-import { adapterClasses, getAdapterClass } from "../adapters/registry";
+import { adapterClasses, getAdapterClass } from "../engine/connections";
 import { appSettings, connections, type Connection } from "../db/schema";
 import { q } from "../db/tx";
 import { operator } from "../engine/audit";
 import { adapterClassOf, kindOf } from "../engine/connections";
 import { exclusive, SYNC_LOCK_ID } from "../engine/schedule";
 import { compareAccounts, importGroups, importPeople } from "../engine/sync";
-import { AppError, parseWith } from "../http/errors";
+import { conflict, notFound, parseWith, Refusal } from "../core/errors";
 import {
   adapterInfo,
   connectionForm,
@@ -50,7 +50,7 @@ async function found<T>(what: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof AppError && error.code === "not_found") throw new AppError(404, "not_found", what);
+    if (error instanceof Refusal && error.code === "not_found") throw notFound(what);
     throw error;
   }
 }
@@ -137,7 +137,7 @@ async function show(name: SettingName, id: number | undefined, adapter: string |
   } else if (adapter !== undefined) {
     if (id !== undefined) throw new UsageError("Give --id or --adapter, not both.");
     const cls = getAdapterClass(adapter);
-    if (!cls) throw new AppError(404, "not_found", `Unknown adapter. ${adapterNames()}`);
+    if (!cls) throw notFound(`Unknown adapter. ${adapterNames()}`);
     io.out(json(adapterInfo(cls)));
   } else {
     io.out(json(id === undefined ? await connectionList() : await showConnection(id)));
@@ -157,7 +157,7 @@ async function knownSecretKeys<T>(cls: AdapterClass | null, work: () => Promise<
   try {
     return await work();
   } catch (error) {
-    if (!(error instanceof AppError) || !error.fields) throw error;
+    if (!(error instanceof Refusal) || !error.fields) throw error;
     const known = new Set(
       (cls?.fields ?? []).filter((spec) => spec.kind === "secret").map((spec) => spec.name),
     );
@@ -167,7 +167,7 @@ async function knownSecretKeys<T>(cls: AdapterClass | null, work: () => Promise<
         message,
       ]),
     );
-    throw new AppError(error.status, error.code, error.message, fields, error.extra);
+    throw new Refusal(error.kind, error.code, error.message, fields, error.extra);
   }
 }
 
@@ -237,8 +237,7 @@ async function read(verb: "import-groups" | "sync", id: number, command: string,
         ? importPeople(connection, actor)
         : compareAccounts(connection, actor),
   );
-  if (run === null)
-    throw new AppError(409, "busy", "Another connection read is running. Try again in a minute.");
+  if (run === null) throw conflict("Another connection read is running. Try again in a minute.", "busy");
   const answer = runAnswer(run);
   io.out(json(answer));
   if (answer.ok) return 0;

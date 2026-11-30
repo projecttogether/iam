@@ -6,7 +6,7 @@ import {
   ConfigurationError,
   SYNC_INTERVAL_FIELD,
   TransientError,
-  displayName,
+  who,
   ensureResult,
   externalAccount,
   externalGroup,
@@ -28,6 +28,7 @@ import {
   type HttpResponse,
   type RequestOptions,
 } from "./http";
+import { asRecord, isRecord, quote, type Json } from "./json";
 
 /**
  * Google Workspace accounts and Google Groups through the Admin SDK
@@ -51,32 +52,8 @@ const JWT_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 /** How long the signed assertion is valid, in seconds (as google-auth). */
 const ASSERTION_LIFETIME_SECONDS = 3600;
 
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function asRecord(value: unknown): Json {
-  return isRecord(value) ? value : {};
-}
-
 function textOf(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-/**
- * Percent-encodes like Python's urllib.parse.quote: letters, digits, `_.-~`
- * and the characters in `safe` stay as they are.
- */
-function quote(value: string, safe = ""): string {
-  return encodeURIComponent(value)
-    .replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
-    .replace(/%([0-9A-F]{2})/g, (code, hex: string) => {
-      const byte = Number.parseInt(hex, 16);
-      const char = String.fromCharCode(byte);
-      return byte < 0x80 && safe.includes(char) ? char : code;
-    });
 }
 
 /** The reasons of a Google API error answer; never shown to anyone. */
@@ -230,6 +207,7 @@ export class GoogleWorkspaceAdapter extends Adapter {
     "Creates, suspends and reactivates Google Workspace users and manages their " +
     "Google Groups memberships.";
   static override readonly supportsGroups = true;
+  static override readonly importsGroups = true;
   static override readonly groupLabel = "Google Groups";
   static override readonly fields = [
     field("service_account_json", "Service account key (JSON)", {
@@ -278,8 +256,6 @@ export class GoogleWorkspaceAdapter extends Adapter {
 
   private cachedClient: HttpClient | null = null;
   private resolvedCustomer: string | null = null;
-  /** The user findAccount read last, so a plan need not read it again. */
-  private lastUser: Json | null = null;
 
   // -- connection --------------------------------------------------------------
 
@@ -556,7 +532,6 @@ export class GoogleWorkspaceAdapter extends Adapter {
     let user = externalId ? await this.getUser(externalId) : null;
     if (user === null && spec.email) user = await this.getUserByEmail(spec.email.trim().toLowerCase());
     if (user === null) return null;
-    this.lastUser = user;
     return toAccount(user);
   }
 
@@ -637,12 +612,9 @@ export class GoogleWorkspaceAdapter extends Adapter {
     return plan;
   }
 
+  /** The user as the app reads it now; a plan is pure in the account it is given. */
   private async userOf(account: ExternalAccount): Promise<Json> {
-    const user = this.lastUser;
-    if (user === null || String(user.id) !== account.externalId) {
-      return (await this.getUser(account.externalId)) ?? {};
-    }
-    return user;
+    return (await this.getUser(account.externalId)) ?? {};
   }
 
   override async setActive(account: ExternalAccount, active: boolean): Promise<ExternalAccount> {
@@ -668,14 +640,13 @@ export class GoogleWorkspaceAdapter extends Adapter {
   }
 
   override manualInstructions(action: JobActionName, spec: AccountSpec, groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
     if (action === "disable_account") {
       return (
-        `In the Google Admin console, suspend the user ${who} and remove them from ` +
+        `In the Google Admin console, suspend the user ${who(spec)} and remove them from ` +
         "the Google Groups this app manages."
       );
     }
-    const lines = [`In the Google Admin console, make sure ${who} is an active user.`];
+    const lines = [`In the Google Admin console, make sure ${who(spec)} is an active user.`];
     if (groups.length > 0) lines.push(`Google Groups: ${groups.join(", ")}.`);
     return lines.join("\n");
   }

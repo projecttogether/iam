@@ -11,7 +11,7 @@ import {
   type HRRecord,
   type TestResult,
 } from "../adapters/base";
-import { registerAdapterForTests } from "../adapters/registry";
+import { registerAdapterForTests } from "../engine/connections";
 import { addDays, today } from "../core/time";
 import { getDb } from "../db/client";
 import {

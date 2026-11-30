@@ -6,7 +6,7 @@ import { q } from "../db/tx";
 import { operator } from "../engine/audit";
 import { LifecycleError, startWorkflow } from "../engine/lifecycle";
 import { fullName } from "../engine/people";
-import { AppError, parseWith } from "../http/errors";
+import { conflict, notFound, parseWith, Refusal } from "../core/errors";
 import { addPerson, cleanPerson, personOr404, updatePerson } from "../modules/people";
 import { idOption, json, parseArgs, readJsonBody, run, UsageError, type Io } from "./command";
 
@@ -24,8 +24,7 @@ async function found<T>(id: number, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof AppError && error.code === "not_found")
-      throw new AppError(404, "not_found", `No person has the ID ${id}.`);
+    if (error instanceof Refusal && error.code === "not_found") throw notFound(`No person has the ID ${id}.`);
     throw error;
   }
 }
@@ -130,7 +129,7 @@ async function start(args: string[], io: Io) {
     io.err(`Started ${WORKFLOW_KIND_LABELS[workflow.kind].toLowerCase()}. Workflow ID: ${workflow.id}\n`);
     io.out(json({ workflowId: workflow.id, kind: workflow.kind, status: workflow.status }));
   } catch (error) {
-    if (error instanceof LifecycleError) throw new AppError(409, "lifecycle", error.message);
+    if (error instanceof LifecycleError) throw conflict(error.message, "lifecycle");
     throw error;
   }
 }

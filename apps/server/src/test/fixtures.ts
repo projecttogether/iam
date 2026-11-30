@@ -19,7 +19,7 @@ import {
 } from "../db/schema";
 import { getDb } from "../db/client";
 import { encryptSecrets } from "../engine/connections";
-import { registerAdapterForTests } from "../adapters/registry";
+import { registerAdapterForTests } from "../engine/connections";
 import { overrideConfigForTests, config, type Config } from "../config";
 import { FakeAdapter, resetFakeStore, type FakeStore } from "./fake-adapter";
 import { resetDatabase } from "./helpers";

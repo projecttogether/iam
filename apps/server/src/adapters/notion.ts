@@ -3,7 +3,7 @@ import {
   AdapterError,
   ConfigurationError,
   SYNC_INTERVAL_FIELD,
-  displayName,
+  who,
   externalAccount,
   field,
   type AccountSpec,
@@ -12,6 +12,7 @@ import {
   type TestResult,
 } from "./base";
 import { type HttpClient, type HttpResponse, type RequestOptions } from "./http";
+import { isRecord, type Json } from "./json";
 
 /**
  * Notion: changes become tasks; an integration token lets the app read members.
@@ -27,12 +28,6 @@ import { type HttpClient, type HttpResponse, type RequestOptions } from "./http"
 export const BASE_URL = "https://api.notion.com";
 export const NOTION_VERSION = "2022-06-28";
 const MAX_PAGES = 500;
-
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export class NotionAdapter extends Adapter {
   static override readonly slug = "notion";
@@ -191,17 +186,17 @@ export class NotionAdapter extends Adapter {
   }
 
   override manualInstructions(action: JobActionName, spec: AccountSpec, _groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
     const url = this.setting<unknown>("workspace_url");
     let lines: string[];
     if (action === "disable_account") {
       lines = [
-        `Remove ${who} from the Notion workspace: Settings > People > ` + "Remove from workspace.",
+        `Remove ${who(spec)} from the Notion workspace: Settings > People > ` + "Remove from workspace.",
         "Transfer their private pages first if the team still needs them.",
       ];
     } else {
       lines = [
-        `Invite ${who} to the Notion workspace as a member with ` + `${spec.email || "their work email"}.`,
+        `Invite ${who(spec)} to the Notion workspace as a member with ` +
+          `${spec.email || "their work email"}.`,
         "Add them to the teamspaces their team uses.",
       ];
     }

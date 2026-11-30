@@ -15,7 +15,7 @@ import {
 } from "../db/schema";
 import { atomic, onCommit, q } from "../db/tx";
 import { runInBackground } from "../core/background";
-import { AppError, conflict, notFound, validationError } from "../http/errors";
+import { conflict, forbidden, notFound, validationError } from "../core/errors";
 import { record } from "./audit";
 import { sendEmail } from "./email";
 import { fullName } from "./people";
@@ -155,7 +155,7 @@ export async function receiveRequest(
 
   const allowed = (await loadSettings()).identityRequestTypes;
   if (allowed.length === 0) {
-    throw new AppError(403, "identity_requests_off", "This installation accepts no identity requests.");
+    throw forbidden("This installation accepts no identity requests.", "identity_requests_off");
   }
   if (!allowed.includes(input.personType)) {
     throw validationError({

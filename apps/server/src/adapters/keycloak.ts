@@ -16,7 +16,7 @@ import {
   ConfigurationError,
   SYNC_INTERVAL_FIELD,
   TransientError,
-  displayName,
+  who,
   ensureResult,
   externalAccount,
   externalGroup,
@@ -32,40 +32,15 @@ import {
   type TestResult,
 } from "./base";
 import type { HttpClient, HttpResponse, RequestOptions } from "./http";
+import { isRecord, quote, str, truthy, type Json } from "./json";
 
 const PAGE_SIZE = 100;
 const REQUIRED_ROLES = "view-users, query-users, manage-users, query-groups and view-realm";
 const ADMIN_SCOPE = "kc-admin-api";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
-/** A JSON object as Keycloak sends it. */
-type Json = Record<string, unknown>;
 type Params = NonNullable<RequestOptions["params"]>;
 type Names = { firstName: string; lastName: string };
-
-function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Python's truth test for a JSON value: null, false, 0, "" and empty lists and objects are false. */
-function truthy(value: unknown): boolean {
-  if (Array.isArray(value)) return value.length > 0;
-  if (isObject(value)) return Object.keys(value).length > 0;
-  return Boolean(value);
-}
-
-/** A JSON value as text; empty for one that is false (Python's `str(value or "")`). */
-function str(value: unknown): string {
-  return truthy(value) ? String(value) : "";
-}
-
-/** Python's `quote(value, safe="")`: every character but letters, digits and _.-~ percent-encoded. */
-function quote(value: string): string {
-  return encodeURIComponent(value).replace(
-    /[!'()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
 
 /** A string in quotes as Python's repr() writes it. */
 function pythonRepr(value: string): string {
@@ -115,6 +90,7 @@ export class KeycloakAdapter extends Adapter {
     "Creates, enables and disables users in a Keycloak realm and manages their group " +
     "memberships. Signs in as a confidential client with a service account.";
   static override readonly supportsGroups = true;
+  static override readonly importsGroups = true;
   static override readonly groupLabel = "Groups";
   static override readonly fields = [
     field("base_url", "Keycloak URL", {
@@ -180,8 +156,6 @@ export class KeycloakAdapter extends Adapter {
   private clientInstance: HttpClient | null = null;
   private token = "";
   private tokenExpiresAt = 0;
-  /** Full user representations from the last reads, by user ID. */
-  private readonly users = new Map<string, Json>();
 
   // -- configuration -----------------------------------------------------------
 
@@ -280,9 +254,9 @@ export class KeycloakAdapter extends Adapter {
     }
     this.raiseForStatus(response, what);
     const data = this.readJson(response, what);
-    const token = isObject(data) ? data.access_token : null;
+    const token = isRecord(data) ? data.access_token : null;
     if (!truthy(token)) throw new AdapterError("Keycloak's token answer contained no access token.");
-    const expiresIn = (isObject(data) ? toNumber(data.expires_in) : null) ?? 60;
+    const expiresIn = (isRecord(data) ? toNumber(data.expires_in) : null) ?? 60;
     this.token = String(token);
     // Refresh before the token ends: one adapter can make many calls.
     this.tokenExpiresAt = monotonic() + Math.max(expiresIn - 30, 10);
@@ -355,7 +329,7 @@ export class KeycloakAdapter extends Adapter {
     if (!Array.isArray(data)) {
       throw new AdapterError(`Keycloak sent an unexpected answer while trying to ${what}.`);
     }
-    return data.filter(isObject);
+    return data.filter(isRecord);
   }
 
   /** Every item of a paged listing, read page by page as the items are used. */
@@ -374,7 +348,6 @@ export class KeycloakAdapter extends Adapter {
   private remember(user: Json): ExternalAccount {
     const userId = str(user.id);
     if (!userId) throw new AdapterError("Keycloak returned a user without an ID.");
-    this.users.set(userId, user);
     return externalAccount(userId, {
       username: str(user.username),
       email: str(user.email),
@@ -438,7 +411,7 @@ export class KeycloakAdapter extends Adapter {
     if (!path && name) path = `${parentPath}/${name}`;
     if (!path) return;
     const attributes = group.attributes;
-    const description = isObject(attributes) ? attributes.description : null;
+    const description = isRecord(attributes) ? attributes.description : null;
     yield externalGroup(groupId, name || path.slice(path.lastIndexOf("/") + 1), {
       path,
       description: Array.isArray(description) && description.length > 0 ? String(description[0]) : "",
@@ -456,7 +429,7 @@ export class KeycloakAdapter extends Adapter {
       );
     } else if (Array.isArray(inline)) {
       // Older versions return the whole tree in the listing.
-      children = inline.filter(isObject);
+      children = inline.filter(isRecord);
     } else {
       children = [];
     }
@@ -469,7 +442,7 @@ export class KeycloakAdapter extends Adapter {
     const response = await this.request("GET", this.userPath(userId), "read a user", { missingOk: true });
     if (response === null) return null;
     const user = this.readJson(response, "read a user");
-    if (!isObject(user) || str(user.id) !== userId) {
+    if (!isRecord(user) || str(user.id) !== userId) {
       throw new AdapterError("Keycloak sent an unexpected answer while trying to read a user.");
     }
     return user;
@@ -674,8 +647,9 @@ export class KeycloakAdapter extends Adapter {
 
   override async planEnsure(spec: AccountSpec, account: ExternalAccount | null): Promise<AccountPlan> {
     const plan = await super.planEnsure(spec, account);
-    if (account !== null && this.namesToUpdate(account.externalId, spec) !== null) {
-      plan.also.push("update the name");
+    if (account !== null) {
+      const user = await this.getUser(account.externalId);
+      if (user !== null && this.namesToUpdate(user, spec) !== null) plan.also.push("update the name");
     }
     return plan;
   }
@@ -747,33 +721,27 @@ export class KeycloakAdapter extends Adapter {
    */
   private async updateNames(spec: AccountSpec, result: EnsureResult): Promise<void> {
     const userId = result.account.externalId;
-    const user = this.users.get(userId);
-    if (user === undefined) return;
-    const wanted = this.namesToUpdate(userId, spec);
+    const found = await this.getUser(userId);
+    if (found === null) return;
+    const wanted = this.namesToUpdate(found, spec);
     if (wanted !== null) {
-      const found = await this.getUser(userId);
-      if (found !== null) {
-        const { access: _access, ...current } = found;
-        Object.assign(current, wanted);
-        await this.request("PUT", this.userPath(userId), "update a user's name", { json: current });
-        result.notes.push("Updated the name in Keycloak.");
-      }
+      const { access: _access, ...current } = found;
+      Object.assign(current, wanted);
+      await this.request("PUT", this.userPath(userId), "update a user's name", { json: current });
+      result.notes.push("Updated the name in Keycloak.");
     }
-    if (spec.email && str(user.email).toLowerCase() !== spec.email.trim().toLowerCase()) {
+    if (spec.email && str(found.email).toLowerCase() !== spec.email.trim().toLowerCase()) {
       result.notes.push("The email in Keycloak differs from the work email; the app left it unchanged.");
     }
   }
 
   /**
-   * The person's first and last name when the user read last has others;
-   * null when they match or the user is unknown.
+   * The person's first and last name when the user has others;
+   * null when they match.
    */
-  private namesToUpdate(userId: string, spec: AccountSpec): Names | null {
-    const user = this.users.get(userId);
+  private namesToUpdate(user: Json, spec: AccountSpec): Names | null {
     const wanted: Names = { firstName: spec.firstName, lastName: spec.lastName };
-    if (user === undefined || Object.entries(wanted).every(([key, value]) => (user[key] || "") === value)) {
-      return null;
-    }
+    if (Object.entries(wanted).every(([key, value]) => (user[key] || "") === value)) return null;
     return wanted;
   }
 
@@ -789,15 +757,14 @@ export class KeycloakAdapter extends Adapter {
   }
 
   override manualInstructions(action: JobActionName, spec: AccountSpec, groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
     const adminConsole = `the Keycloak admin console, realm ${this.realm || "(not set)"}`;
     if (action === "disable_account") {
       return (
-        `In ${adminConsole}, open Users, find ${who}, turn Enabled off and sign the user ` +
+        `In ${adminConsole}, open Users, find ${who(spec)}, turn Enabled off and sign the user ` +
         "out of all sessions. Remove the groups this app manages."
       );
     }
-    const lines = [`In ${adminConsole}, make sure ${who} exists under Users and is enabled.`];
+    const lines = [`In ${adminConsole}, make sure ${who(spec)} exists under Users and is enabled.`];
     if (groups.length > 0) lines.push(`Groups: ${groups.join(", ")}.`);
     return lines.join("\n");
   }

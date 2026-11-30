@@ -21,7 +21,7 @@ import {
 import { q } from "../db/tx";
 import type { AppEnv } from "../http/env";
 import { idParam, jsonBody, requireRole } from "../http/middleware";
-import { AppError, notFound } from "../http/errors";
+import { conflict, notFound } from "../core/errors";
 import {
   ActionError,
   approveJob,
@@ -43,7 +43,7 @@ async function actionOr409<T>(run: () => Promise<T>): Promise<T> {
     return await run();
   } catch (error) {
     if (error instanceof ActionError || error instanceof LifecycleError)
-      throw new AppError(409, "action", error.message);
+      throw conflict(error.message, "action");
     throw error;
   }
 }

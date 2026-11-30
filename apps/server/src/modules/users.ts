@@ -6,7 +6,7 @@ import { people, sessions, users, type User } from "../db/schema";
 import { atomic, q } from "../db/tx";
 import type { AppEnv } from "../http/env";
 import { idParam, jsonBody, requireRole } from "../http/middleware";
-import { AppError, notFound, validationError } from "../http/errors";
+import { conflict, notFound, validationError } from "../core/errors";
 import { record } from "../engine/audit";
 import { fullName } from "../engine/people";
 import { iso } from "./rows";
@@ -82,7 +82,7 @@ async function saveUser(actor: User, existing: User | null, input: ReturnType<ty
   }
   if (Object.keys(errors).length > 0) throw validationError(errors);
   if (existing?.id === actor.id && (!input.isActive || input.role !== "admin")) {
-    throw new AppError(409, "own_access", "You cannot remove your own admin access.");
+    throw conflict("You cannot remove your own admin access.", "own_access");
   }
   const values = {
     email,

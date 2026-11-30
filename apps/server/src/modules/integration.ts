@@ -5,7 +5,7 @@ import { identityRequestCreateSchema, type IdentityRequestOptions } from "@iam/s
 import { PERSON_TYPE_LABELS } from "@iam/shared/labels";
 import { identityRequests, teams, type ApiKey } from "../db/schema";
 import { q } from "../db/tx";
-import { AppError, notFound } from "../http/errors";
+import { notFound, unauthorized } from "../core/errors";
 import { idParam, jsonBody } from "../http/middleware";
 import { apiKeyFrom, cancelRequest, receiveRequest, requestView } from "../engine/identity-requests";
 import { loadSettings } from "../engine/settings";
@@ -30,7 +30,7 @@ router.use("*", async (c, next) => {
   const key = await apiKeyFrom(c.req.header("authorization"));
   if (!key) {
     c.header("www-authenticate", 'Bearer realm="iam"');
-    throw new AppError(401, "unauthorized", "Send a valid API key as a bearer token.");
+    throw unauthorized("Send a valid API key as a bearer token.");
   }
   c.set("apiKey", key);
   await next();

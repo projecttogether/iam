@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { accessProfiles, teams } from "../db/schema";
 import { q } from "../db/tx";
 import { operator } from "../engine/audit";
-import { AppError, parseWith } from "../http/errors";
+import { notFound, parseWith, Refusal } from "../core/errors";
 import {
   deleteProfile,
   deleteTeam,
@@ -30,7 +30,7 @@ async function found<T>(what: string, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof AppError && error.code === "not_found") throw new AppError(404, "not_found", what);
+    if (error instanceof Refusal && error.code === "not_found") throw notFound(what);
     throw error;
   }
 }
@@ -127,8 +127,7 @@ export async function runTeams(args: string[], io: Io): Promise<number> {
         const id = idOption(parseArgs(rest, { positionals: 0, options: ["--id"] }), false);
         const actor = operator(`cli teams apply${id === undefined ? "" : ` --id ${id}`}`);
         const input = parseWith(teamInputSchema, await readJsonBody(io));
-        if (id !== undefined && !(await exists(teams, id)))
-          throw new AppError(404, "not_found", `No team has the ID ${id}.`);
+        if (id !== undefined && !(await exists(teams, id))) throw notFound(`No team has the ID ${id}.`);
         const groups = await choosable();
         input.groupIds = input.groupIds.filter((groupId) => groups.has(groupId));
         const saved = await saveTeam(id ?? null, input, actor);
@@ -202,7 +201,7 @@ export async function runProfiles(args: string[], io: Io): Promise<number> {
         const actor = operator(`cli profiles apply${id === undefined ? "" : ` --id ${id}`}`);
         const input = parseWith(profileInputSchema, await readJsonBody(io));
         if (id !== undefined && !(await exists(accessProfiles, id)))
-          throw new AppError(404, "not_found", `No access profile has the ID ${id}.`);
+          throw notFound(`No access profile has the ID ${id}.`);
         const groups = await choosable();
         for (const grant of input.grants)
           grant.groupIds = grant.groupIds.filter((groupId) => groups.has(groupId));

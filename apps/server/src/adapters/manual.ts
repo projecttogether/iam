@@ -1,4 +1,4 @@
-import { Adapter, displayName, field, type AccountSpec, type JobActionName, type TestResult } from "./base";
+import { Adapter, field, who, type AccountSpec, type JobActionName, type TestResult } from "./base";
 
 /** Any app without an API: every change becomes a task for a person. */
 export class ManualAdapter extends Adapter {
@@ -29,12 +29,11 @@ export class ManualAdapter extends Adapter {
   }
 
   override manualInstructions(action: JobActionName, spec: AccountSpec, groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
     const lines: string[] = [];
     if (action === "disable_account") {
-      lines.push(`Remove or disable the ${this.appName} account of ${who}.`);
+      lines.push(`Remove or disable the ${this.appName} account of ${who(spec)}.`);
     } else {
-      lines.push(`Make sure ${who} has an active ${this.appName} account.`);
+      lines.push(`Make sure ${who(spec)} has an active ${this.appName} account.`);
       if (groups.length > 0) lines.push(`Groups: ${groups.join(", ")}.`);
     }
     if (this.setting("admin_url")) lines.push(`Admin page: ${this.setting<string>("admin_url")}`);

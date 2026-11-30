@@ -463,7 +463,7 @@ email connection that is turned on. Notification recipients are set in
    with `field()`). Field kinds: text, url, email, int, bool, choice,
    textarea, secret. Field names are the keys stored in the database.
    Add `SYNC_INTERVAL_FIELD` for account comparisons.
-2. Declare what the app can do: `supportsWrite`, `supportsGroups`,
+2. Declare what the app can do: `supportsWrite`, `supportsGroups`, `importsGroups` (true when it overrides `listGroups`),
    `supportsAccountListing`, `manualGroups`, `removeGroupsOnDisable`,
    `groupLabel`. An adapter that can read only with optional credentials
    overrides `canReadAccounts()`.
@@ -483,7 +483,7 @@ email connection that is turned on. Notification recipients are set in
 5. Never put tokens, passwords or provider response bodies in error messages or
    results. Adapters never touch the database: they get the configuration as an
    object and return plain data.
-6. Register the adapter in `apps/server/src/adapters/registry.ts`.
+6. Register the adapter in `apps/server/src/engine/connections.ts` (the adapter list at its top).
 7. Test it without network: pass `{ fetch: mockFetch(handler) }` from
    `apps/server/src/test/mock-fetch.ts` as the adapter's options. See the
    `*.test.ts` files next to the adapters for examples.

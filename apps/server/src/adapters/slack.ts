@@ -4,7 +4,7 @@ import {
   ConfigurationError,
   SYNC_INTERVAL_FIELD,
   TransientError,
-  displayName,
+  who,
   externalAccount,
   externalGroup,
   field,
@@ -15,6 +15,7 @@ import {
   type TestResult,
 } from "./base";
 import type { RequestOptions } from "./http";
+import { isRecord, str, truthy, type Json } from "./json";
 
 /**
  * Slack: changes become tasks; a bot token lets the app read accounts.
@@ -48,24 +49,7 @@ const CONFIGURATION_ERRORS = new Set([
 ]);
 const NOT_FOUND_ERRORS = new Set(["users_not_found", "user_not_found"]);
 
-type Json = Record<string, unknown>;
 type Params = NonNullable<RequestOptions["params"]>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Python's truthiness: empty lists and objects count as nothing too. */
-function truthy(value: unknown): boolean {
-  if (Array.isArray(value)) return value.length > 0;
-  if (isRecord(value)) return Object.keys(value).length > 0;
-  return Boolean(value);
-}
-
-/** `value or ""` as text. */
-function str(value: unknown): string {
-  return truthy(value) ? String(value) : "";
-}
 
 export class SlackApiError extends AdapterError {
   constructor(
@@ -85,6 +69,7 @@ export class SlackAdapter extends Adapter {
     "with a bot token the app reads members and channels to compare accounts.";
   static override readonly supportsWrite = false;
   static override readonly supportsGroups = true;
+  static override readonly importsGroups = true;
   // Without a token channels cannot be imported, so admins may add them by hand.
   static override readonly manualGroups = true;
   static override readonly groupLabel = "Channels";
@@ -274,18 +259,17 @@ export class SlackAdapter extends Adapter {
   }
 
   override manualInstructions(action: JobActionName, spec: AccountSpec, groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
     const url = this.setting("workspace_url");
     let lines: string[];
     if (action === "disable_account") {
       lines = [
-        `Deactivate the Slack account of ${who}: Admin > Manage members > ` +
+        `Deactivate the Slack account of ${who(spec)}: Admin > Manage members > ` +
           "Deactivate account. Their messages and files stay in Slack.",
       ];
     } else {
       const role = this.invitesAsGuest(spec.personType) ? "a guest (multi-channel guest)" : "a full member";
       lines = [
-        `Invite ${who} to the Slack workspace as ${role} with ${spec.email || "their work email"}.`,
+        `Invite ${who(spec)} to the Slack workspace as ${role} with ${spec.email || "their work email"}.`,
         "If they already have a deactivated account, reactivate it instead.",
       ];
       if (groups.length > 0) lines.push(`Add them to these channels: ${groups.join(", ")}.`);

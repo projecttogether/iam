@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { casefold, ReadOnlyError, readOnly } from "./base";
+import {
+  accountSpec,
+  Adapter,
+  AdapterError,
+  casefold,
+  externalAccount,
+  ReadOnlyError,
+  readOnly,
+  type AccountSpec,
+  type ExternalAccount,
+} from "./base";
 import { ManualAdapter } from "./manual";
 
 describe("casefold", () => {
@@ -10,6 +20,51 @@ describe("casefold", () => {
     expect(casefold("Ada")).toBe("ada");
     // casefold keeps the dotless ı apart from i.
     expect(casefold("ılker")).not.toBe(casefold("ilker"));
+  });
+});
+
+/** An adapter whose group read always fails. */
+class GroupReadFails extends Adapter {
+  static override readonly slug = "group-read-fails";
+  static override readonly label = "Fake groups";
+  static override readonly supportsGroups = true;
+
+  override async testConnection() {
+    return { ok: true, message: "ok" };
+  }
+
+  override async findAccount(_spec: AccountSpec, _externalId = ""): Promise<ExternalAccount | null> {
+    return externalAccount("u-1", { username: "ada", active: true });
+  }
+
+  override async accountGroups(_account: ExternalAccount): Promise<Set<string>> {
+    throw new AdapterError("the group read failed");
+  }
+
+  override async addToGroup(): Promise<void> {}
+
+  override async removeFromGroup(): Promise<void> {}
+}
+
+describe("plan and operations share one path", () => {
+  it("records a failed group read in the plan and in the result instead of diverging", async () => {
+    const adapter = new GroupReadFails({});
+    const spec = accountSpec({
+      firstName: "Ada",
+      lastName: "Lovelace",
+      username: "ada",
+      email: "ada@example.invalid",
+    });
+    const found = await adapter.findAccount(spec);
+    const options = { found, groups: new Set(["g-staff"]), managedGroups: new Set(["g-staff"]) };
+    // Dry: the rehearsal says the groups are unfinished, as the job would end.
+    const plan = await adapter.plan("ensure_account", spec, options);
+    expect(plan.change).toBe("keep");
+    expect(plan.groupError).toBe("the group read failed");
+    // Wet: the job's result carries the same error; the account step still counts.
+    const result = await adapter.ensureAccount(spec, options);
+    expect(result.groupError).toBeInstanceOf(AdapterError);
+    expect((result.groupError as Error).message).toBe("the group read failed");
   });
 });
 

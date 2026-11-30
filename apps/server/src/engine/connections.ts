@@ -7,10 +7,49 @@ import {
   type AdapterClass,
   type AdapterOptions,
 } from "../adapters/base";
-import { getAdapterClass } from "../adapters/registry";
+import { GoogleWorkspaceAdapter } from "../adapters/google-workspace";
+import { HubSpotAdapter } from "../adapters/hubspot";
+import { KeycloakAdapter } from "../adapters/keycloak";
+import { ManualAdapter } from "../adapters/manual";
+import { NotionAdapter } from "../adapters/notion";
+import { PersonioAdapter } from "../adapters/personio";
+import { RelutionAdapter } from "../adapters/relution";
+import { ScimAdapter } from "../adapters/scim";
+import { SlackAdapter } from "../adapters/slack";
+import { SmtpAdapter } from "../adapters/smtp";
 import type { Connection } from "../db/schema";
 
 /** What the app knows about a connection from its adapter and settings. */
+
+/** The adapters admins can connect in Admin › Connections, in the order the admin section lists them. */
+const ADAPTERS = new Map<string, AdapterClass>(
+  [
+    KeycloakAdapter,
+    GoogleWorkspaceAdapter,
+    ScimAdapter,
+    HubSpotAdapter,
+    SlackAdapter,
+    NotionAdapter,
+    RelutionAdapter,
+    ManualAdapter,
+    PersonioAdapter,
+    SmtpAdapter,
+  ].map((cls) => [cls.slug, cls as AdapterClass]),
+);
+
+export function getAdapterClass(slug: string): AdapterClass | null {
+  return ADAPTERS.get(slug) ?? null;
+}
+
+export function adapterClasses(): AdapterClass[] {
+  return [...ADAPTERS.values()];
+}
+
+/** Tests only: register an adapter (e.g. the fake one); returns a function that removes it. */
+export function registerAdapterForTests(cls: AdapterClass): () => void {
+  ADAPTERS.set(cls.slug, cls);
+  return () => ADAPTERS.delete(cls.slug);
+}
 
 export function adapterClassOf(connection: Pick<Connection, "adapter">): AdapterClass | null {
   return getAdapterClass(connection.adapter);
@@ -54,7 +93,7 @@ export function supportsGroups(connection: Connection): boolean {
 
 export function canImportGroups(connection: Connection): boolean {
   const cls = adapterClassOf(connection);
-  return Boolean(cls && cls.importsGroups() && supportsGroups(connection));
+  return Boolean(cls && cls.importsGroups && supportsGroups(connection));
 }
 
 /** Whether the app makes changes at this connection itself. */

@@ -11,6 +11,7 @@ import {
   casefold,
 } from "./base";
 import type { HttpClient, HttpResponse, RequestOptions } from "./http";
+import { isRecord, isSet, str, truthy, type Json } from "./json";
 
 /**
  * Personio: imports people from the HR system. Read only.
@@ -120,29 +121,6 @@ const STANDARD_ATTRIBUTE_KEYS = [
   "personal_email_address",
   ...SUPERVISOR_KEYS,
 ];
-
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Python's truthiness: empty lists and objects count as nothing too. */
-function truthy(value: unknown): boolean {
-  if (Array.isArray(value)) return value.length > 0;
-  if (isRecord(value)) return Object.keys(value).length > 0;
-  return Boolean(value);
-}
-
-/** Python's `value not in (None, "")`. */
-function isSet(value: unknown): boolean {
-  return value !== null && value !== undefined && value !== "";
-}
-
-/** `str(value or "")`. */
-function str(value: unknown): string {
-  return truthy(value) ? String(value) : "";
-}
 
 /** A whole number from a setting or an answer, as Python's int(); throws for anything else. */
 function toInt(value: unknown): number {

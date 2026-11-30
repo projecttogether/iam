@@ -28,7 +28,7 @@ import {
 import { atomic, q } from "../db/tx";
 import type { AppEnv } from "../http/env";
 import { idParam, jsonBody, requireRole } from "../http/middleware";
-import { AppError, notFound, validationError } from "../http/errors";
+import { conflict, notFound, validationError } from "../core/errors";
 import { isOperator, record, type Operator } from "../engine/audit";
 import {
   archivePerson,
@@ -375,7 +375,7 @@ router.post("/people/:id/start/:kind", async (c) => {
       message: `Started ${WORKFLOW_KIND_LABELS[workflow.kind].toLowerCase()}.`,
     });
   } catch (error) {
-    if (error instanceof LifecycleError) throw new AppError(409, "lifecycle", error.message);
+    if (error instanceof LifecycleError) throw conflict(error.message, "lifecycle");
     throw error;
   }
 });
@@ -387,7 +387,7 @@ router.post("/people/:id/archive", async (c) => {
   try {
     await archivePerson(id, { actor: user });
   } catch (error) {
-    if (error instanceof LifecycleError) throw new AppError(409, "lifecycle", error.message);
+    if (error instanceof LifecycleError) throw conflict(error.message, "lifecycle");
     throw error;
   }
   return c.json({ id, message: `Archived ${fullName(person)}.` });

@@ -17,6 +17,7 @@ import {
   type DisableResult,
   type EnsureResult,
   type ExternalAccount,
+  type PlanChange,
 } from "../adapters/base";
 import {
   accounts,
@@ -1099,10 +1100,12 @@ async function rehearseChange(job: JobState): Promise<Record<string, unknown>> {
     result.groups_to_add = (await groupNames(job, plan.groupsToAdd)) || "none";
     result.groups_to_remove = (await groupNames(job, plan.groupsToRemove ?? [])) || "none";
   }
+  // As in a real job, a group step that failed does not fail the job.
+  if (plan.groupError) result.group_error = plan.groupError.slice(0, 500);
   return result;
 }
 
-export const REHEARSED_CHANGES: Record<string, string> = {
+export const REHEARSED_CHANGES: Record<PlanChange, string> = {
   create: "create the account",
   reactivate: "reactivate the account",
   keep: "keep the account",

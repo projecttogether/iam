@@ -11,7 +11,6 @@ import {
   field,
   type AccountPlan,
   type AccountSpec,
-  type AdapterOptions,
   type EnsureResult,
   type ExternalAccount,
   type ExternalGroup,
@@ -19,6 +18,7 @@ import {
   casefold,
 } from "./base";
 import type { HttpClient, HttpResponse, RequestOptions } from "./http";
+import { entries, flag, isRecord, quote, str, truthy, type Json } from "./json";
 
 const USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
 const PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
@@ -28,43 +28,7 @@ const MAX_PAGES = 1000;
 /** Answers of servers that do not support a filter or a PATCH form. */
 const UNSUPPORTED: readonly number[] = [400, 501];
 
-/** A JSON object as the app sends it. */
-type Json = Record<string, unknown>;
 type Params = NonNullable<RequestOptions["params"]>;
-
-function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Python's truth test for a JSON value: null, false, 0, "" and empty lists and objects are false. */
-function truthy(value: unknown): boolean {
-  if (Array.isArray(value)) return value.length > 0;
-  if (isObject(value)) return Object.keys(value).length > 0;
-  return Boolean(value);
-}
-
-/** A JSON value as text; empty for one that is false (Python's `str(value or "")`). */
-function str(value: unknown): string {
-  return truthy(value) ? String(value) : "";
-}
-
-/** The entries of a JSON list; none for anything else. */
-function entries(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
-/** Python's `quote(value, safe="")`: every character but letters, digits and _.-~ percent-encoded. */
-function quote(value: string): string {
-  return encodeURIComponent(value).replace(
-    /[!'()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-}
-
-function flag(value: unknown): boolean {
-  if (typeof value === "string") return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
-  return truthy(value);
-}
 
 function filterValue(value: string): string {
   const escaped = value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
@@ -80,26 +44,26 @@ function jsonObject(response: HttpResponse): Json {
   } catch {
     return {};
   }
-  return isObject(data) ? data : {};
+  return isRecord(data) ? data : {};
 }
 
 function toAccount(resource: Json): ExternalAccount {
   let email = "";
   for (const entry of entries(resource.emails)) {
-    if (isObject(entry) && truthy(entry.value)) {
+    if (isRecord(entry) && truthy(entry.value)) {
       if (truthy(entry.primary) || !email) email = String(entry.value);
     }
   }
   let shownName = str(resource.displayName);
   const name = resource.name;
-  if (!shownName && isObject(name)) {
+  if (!shownName && isRecord(name)) {
     shownName = [name.givenName, name.familyName].filter(truthy).map(String).join(" ");
   }
   let groups: Set<string> | null = null;
   if (Array.isArray(resource.groups)) {
     groups = new Set(
       resource.groups
-        .filter(isObject)
+        .filter(isRecord)
         .filter((group) => truthy(group.value))
         .map((group) => String(group.value)),
     );
@@ -118,7 +82,7 @@ function values(resource: Json, attribute: string): Set<string> {
   if (attribute === "userName") return new Set([casefold(str(resource.userName))]);
   return new Set(
     entries(resource.emails)
-      .filter(isObject)
+      .filter(isRecord)
       .map((entry) => casefold(str(entry.value))),
   );
 }
@@ -130,6 +94,7 @@ export class ScimAdapter extends Adapter {
     "Creates, disables and groups accounts in any app with a SCIM 2.0 endpoint, " +
     "for example Atlassian, Zoom, Miro or GitHub Enterprise.";
   static override readonly supportsGroups = true;
+  static override readonly importsGroups = true;
   static override readonly fields = [
     field("base_url", "SCIM base URL", {
       kind: "url",
@@ -167,12 +132,6 @@ export class ScimAdapter extends Adapter {
   static override groupsEnabled(settings: Record<string, unknown>): boolean {
     const value = settings.groups_enabled;
     return flag(value === undefined ? true : value);
-  }
-
-  constructor(config: Record<string, unknown>, options: AdapterOptions = {}) {
-    super(config, options);
-    // Instance value: apps without /Groups manage accounts only.
-    this.supportsGroups = flag(this.setting("groups_enabled", true));
   }
 
   // -- HTTP ---------------------------------------------------------------
@@ -218,11 +177,11 @@ export class ScimAdapter extends Adapter {
     } catch (error) {
       throw new AdapterError(`${this.label} sent an unreadable answer (${what}).`, { cause: error });
     }
-    let resources = isObject(data) ? data.Resources : null;
-    if ((resources === undefined || resources === null) && isObject(data) && data.totalResults === 0) {
+    let resources = isRecord(data) ? data.Resources : null;
+    if ((resources === undefined || resources === null) && isRecord(data) && data.totalResults === 0) {
       resources = []; // RFC 7644 lets an empty list leave Resources out
     }
-    if (!isObject(data) || !Array.isArray(resources) || !resources.every(isObject)) {
+    if (!isRecord(data) || !Array.isArray(resources) || !resources.every(isRecord)) {
       throw new AdapterError(`${this.label} sent an unexpected answer (${what}).`);
     }
     return { resources: resources as Json[], total: data.totalResults };
@@ -281,7 +240,7 @@ export class ScimAdapter extends Adapter {
     if (serviceConfig.status === 404)
       return { ok: true, message: "Connected. The app lists users over SCIM." };
     const patch = jsonObject(serviceConfig).patch;
-    if (isObject(patch) && patch.supported === false) {
+    if (isRecord(patch) && patch.supported === false) {
       return {
         ok: true,
         message:
@@ -312,7 +271,7 @@ export class ScimAdapter extends Adapter {
       const resource = await this.findUser("userName", userName, { tolerateUnsupported: false });
       if (resource !== null) {
         const emails = entries(resource.emails)
-          .filter(isObject)
+          .filter(isRecord)
           .map((entry) => entry.value);
         this.checkSameEmail(userName, emails, spec);
         return toAccount(resource);
@@ -432,7 +391,7 @@ export class ScimAdapter extends Adapter {
   }
 
   override async listGroups(): Promise<ExternalGroup[]> {
-    if (!this.supportsGroups) return [];
+    if (!this.groupsEnabled()) return [];
     const groups = await this.paged("/Groups", "list groups", { attributes: "displayName" });
     return groups
       .filter((group) => truthy(group.id))
@@ -441,7 +400,7 @@ export class ScimAdapter extends Adapter {
 
   override async accountGroups(account: ExternalAccount): Promise<Set<string>> {
     if (account.groups !== null) return new Set(account.groups);
-    if (!this.supportsGroups) return new Set();
+    if (!this.groupsEnabled()) return new Set();
     // Unknown memberships must not read as none: nothing would be removed.
     const groups = await this.paged(
       "/Groups",

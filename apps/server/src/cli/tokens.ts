@@ -1,6 +1,6 @@
 import { apiKeyInputSchema } from "@iam/shared/api/iam";
 import { operator } from "../engine/audit";
-import { AppError, parseWith } from "../http/errors";
+import { notFound, parseWith, Refusal } from "../core/errors";
 import { createApiKey, keyRows, revokeApiKey } from "../modules/identity-requests";
 import { json, parseArgs, run, UsageError, type Io } from "./command";
 
@@ -72,8 +72,8 @@ async function revoke(args: string[], io: Io) {
     const { message } = await revokeApiKey(operator(`cli tokens revoke ${id}`), id);
     io.err(`${message}\n`);
   } catch (error) {
-    if (error instanceof AppError && error.code === "not_found") {
-      throw new AppError(404, "not_found", `No API key has the ID ${id}.`);
+    if (error instanceof Refusal && error.code === "not_found") {
+      throw notFound(`No API key has the ID ${id}.`);
     }
     throw error;
   }

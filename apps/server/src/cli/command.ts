@@ -1,5 +1,5 @@
 import { CONCURRENT_CHANGE_MESSAGE, isConcurrentChange } from "../db/errors";
-import { AppError } from "../http/errors";
+import { Refusal } from "../core/errors";
 import { logger } from "../logger";
 
 /**
@@ -83,7 +83,7 @@ export async function readJsonBody(io: Io): Promise<unknown> {
 export const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** A refusal as the admin page shows it: the message, then each field's message. */
-function refusal(error: AppError): string {
+function refusal(error: Refusal): string {
   const lines = [error.message];
   for (const [field, message] of Object.entries(error.fields ?? {})) {
     lines.push(`  ${field === "_" ? "body" : field}: ${message}`);
@@ -105,7 +105,7 @@ export async function run(io: Io, command: () => Promise<number | undefined | vo
       io.err(`${error.message}\nSee: cli help\n`);
       return 2;
     }
-    if (error instanceof AppError) {
+    if (error instanceof Refusal) {
       io.err(refusal(error));
       return 1;
     }

@@ -1,5 +1,5 @@
 import { and, asc, eq, ne, notInArray, or, sql } from "drizzle-orm";
-import type { DisableResult, EnsureResult, ExternalAccount } from "../adapters/base";
+import { emailMatches, type DisableResult, type EnsureResult, type ExternalAccount } from "../adapters/base";
 import {
   accounts,
   people,
@@ -371,8 +371,7 @@ async function matchPerson(connectionId: number, external: ExternalAccount): Pro
     .limit(2);
   if (candidates.length !== 1) return null;
   const person = candidates[0]!;
-  const email = external.email.trim().toLowerCase();
-  if (email && person.workEmail && email !== person.workEmail.trim().toLowerCase()) {
+  if (external.email && person.workEmail && !emailMatches([external.email], person.workEmail)) {
     // Matched by username alone: as for a job, an email that is not the
     // person's shows that the username belongs to someone else.
     return null;

@@ -25,7 +25,7 @@ import {
 import { atomic, q } from "../db/tx";
 import type { AppEnv } from "../http/env";
 import { idParam, jsonBody, requireRole } from "../http/middleware";
-import { AppError, notFound, validationError } from "../http/errors";
+import { conflict, notFound, validationError } from "../core/errors";
 import { record, type Operator } from "../engine/audit";
 import { adapterClassOf, isProvisioning, supportsGroups } from "../engine/connections";
 import { fullName } from "../engine/people";
@@ -452,8 +452,7 @@ export async function deleteProfile(id: number, actor: Actor): Promise<string> {
     .from(people)
     .where(eq(people.accessProfileId, profile.id))
     .limit(1);
-  if (assigned.length > 0)
-    throw new AppError(409, "protected", `${profile.name} is still assigned to people.`);
+  if (assigned.length > 0) throw conflict(`${profile.name} is still assigned to people.`, "protected");
   await atomic(async () => {
     await q().delete(accessProfiles).where(eq(accessProfiles.id, profile.id));
     await record("profile.deleted", `Deleted access profile ${profile.name}`, { actor });

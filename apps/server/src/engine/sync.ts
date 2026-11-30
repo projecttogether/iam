@@ -137,7 +137,7 @@ export async function recoverStoppedReads(): Promise<number> {
 
 export async function importGroups(connection: Connection, actor: Actor = null): Promise<SyncRun> {
   return run(connection, "groups", actor, async (adapter) => {
-    if (!adapter.supportsGroups) throw new SyncError(`${connection.name} has no groups to import.`);
+    if (!adapter.groupsEnabled()) throw new SyncError(`${connection.name} has no groups to import.`);
     const groups = await adapter.listGroups();
     const now = new Date();
     const seen = new Set<string>();

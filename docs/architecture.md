@@ -158,8 +158,9 @@ in those apps:
   rehearsal fails with the same message, and names the groups a disable
   would remove before it stops. At connections without automation
   it records the steps a person would get, without a task. The job ends as
-  "Checked only (read-only mode)". A read that fails is a failed job, as
-  always.
+  "Checked only (read-only mode)". A read the account step needs fails the
+  job, as always; a group read that fails is recorded in the rehearsal, as in
+  a real job, where a group never holds up the account step.
 - **Workflows complete** once their jobs are rehearsed, so people become
   active or offboarded in this app. The schedule, imports and account
   comparisons run as usual.
@@ -258,5 +259,10 @@ values.
 
 Each connected app is an adapter in `apps/server/src/adapters/`. Adapters get their
 configuration as a dict, never touch the database, and return plain data;
-the engine (`apps/server/src/engine/jobs.ts`, `sync.ts`) records the results. See
+the engine (`apps/server/src/engine/jobs.ts`, `sync.ts`) records the results. A
+job and its rehearsal run one path in the adapter's base (`execute` in
+`adapters/base.ts`): the plan methods decide from reads alone, and the
+operations carry the plan out, so the rehearsal says what the job will do.
+Shared JSON helpers (`isRecord`, `truthy`, `str`, `quote`, …) live once in
+`adapters/json.ts`. See
 "Writing a new adapter" in [connections.md](connections.md).

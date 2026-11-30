@@ -4,7 +4,8 @@ import { secureHeaders } from "hono/secure-headers";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
 import type { AppEnv } from "./env";
-import { AppError, zodFieldErrors } from "./errors";
+import { Refusal, zodFieldErrors } from "../core/errors";
+import { statusOf } from "./errors";
 import { authenticate, requestId, requestLog, sameOrigin } from "./middleware";
 import { compression } from "./compression";
 import { webApp } from "./static";
@@ -80,10 +81,10 @@ export function createApp() {
   });
 
   app.onError((error, c) => {
-    if (error instanceof AppError) {
+    if (error instanceof Refusal) {
       return c.json(
         { error: { code: error.code, message: error.message, fields: error.fields, ...error.extra } },
-        error.status,
+        statusOf(error),
       );
     }
     if (error instanceof ZodError) {

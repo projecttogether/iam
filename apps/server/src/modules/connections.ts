@@ -15,7 +15,7 @@ import {
   type AdapterKind as AdapterKindName,
 } from "@iam/shared/labels";
 import { AdapterError, AdapterKind, type AdapterClass, type Field } from "../adapters/base";
-import { adapterClasses, getAdapterClass } from "../adapters/registry";
+import { adapterClasses, getAdapterClass } from "../engine/connections";
 import { SecretUnreadable } from "../core/crypto";
 import {
   accessProfiles,
@@ -34,7 +34,7 @@ import {
 import { atomic, q } from "../db/tx";
 import type { AppEnv } from "../http/env";
 import { idParam, jsonBody, requireRole } from "../http/middleware";
-import { AppError, notFound, validationError } from "../http/errors";
+import { conflict, notFound, validationError } from "../core/errors";
 import { logger } from "../logger";
 import { record, type Actor } from "../engine/audit";
 import {
@@ -617,7 +617,7 @@ router.delete("/connections/:id/groups/:groupId", async (c) => {
     .where(eq(teamGroups.providerGroupId, group.id))
     .limit(1);
   if (inGrant || inTeam)
-    throw new AppError(409, "in_use", `${group.name} is still used by an access profile or team.`);
+    throw conflict(`${group.name} is still used by an access profile or team.`, "in_use");
   await q().delete(providerGroups).where(eq(providerGroups.id, group.id));
   await record("group.removed", `Removed ${group.name}`, { actor: user });
   return c.json({ message: `Removed ${group.name}.` });
@@ -645,10 +645,9 @@ export async function deleteConnection(actor: Actor, connection: Connection): Pr
       .where(eq(profileGrants.connectionId, connection.id))
       .limit(1);
     if (job || grant) {
-      throw new AppError(
-        409,
-        "in_use",
+      throw conflict(
         "This connection has jobs or is used by access profiles. Turn it off instead.",
+        "in_use",
       );
     }
     await q().delete(connections).where(eq(connections.id, connection.id));

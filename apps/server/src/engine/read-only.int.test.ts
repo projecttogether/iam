@@ -343,16 +343,17 @@ describe("read-only mode", () => {
     expect(STORE.accounts.get("u-ada")!.groups).toEqual(new Set(["g-staff", "unmanaged"]));
   });
 
-  it("fails the rehearsal when a group read fails", async () => {
+  it("records a failed group read in the rehearsal, as a real job does", async () => {
     const { person } = await standardSetup();
     addAccount({ groups: ["g-staff"] });
     STORE.failGroupReadWith = new AdapterError("Fake app answered 403.");
     const workflow = await startWorkflow(person.id, "onboarding");
     await runAll();
     const job = await jobOf(workflow.id);
-    expect(job.status).toBe("failed");
-    expect(job.lastError).toBe("Fake app answered 403.");
-    expect(await workflowStatus(workflow.id)).toBe("failed");
+    // A group never holds up the account step: the rehearsal says so instead of failing.
+    expect(job.status).toBe("rehearsed");
+    expect(job.result).toMatchObject({ group_error: "Fake app answered 403." });
+    expect(await workflowStatus(workflow.id)).toBe("completed");
   });
 
   it("gives adapters that can only read", async () => {
@@ -362,7 +363,7 @@ describe("read-only mode", () => {
     expect(types.isProxy(adapter)).toBe(true);
     expect((await adapter.testConnection()).ok).toBe(true);
     expect(await adapter.listAccounts()).toEqual([]);
-    expect(adapter.supportsGroups).toBe(true);
+    expect(adapter.groupsEnabled()).toBe(true);
     // Python: a read the fake adapter lacks reads as missing (None). Every
     // TypeScript adapter has canReadAccounts; the wrapper lets it through
     // with the adapter's own answer.

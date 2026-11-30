@@ -35,7 +35,7 @@ apps/server/src/
   db/              Drizzle schema (schema.ts), migrations, transactions (tx.ts),
                    the takeover of a database of the Django version (django.ts)
   auth/            OpenID Connect sign-in, sessions, roles from claims
-  adapters/        one module per connected app, registered in registry.ts
+  adapters/        one module per connected app, registered in engine/connections.ts
   engine/          policy, lifecycle, jobs, accounts, sync, schedule, identity requests
   worker/          the worker loop and its watchdog
   core/            encryption, background work after an answer
@@ -51,7 +51,7 @@ tests/browser/     the end-to-end check (Playwright)
 ## Rules
 
 - **Adapters** live in `apps/server/src/adapters/`, one module per connected
-  app, registered in `registry.ts`. They get their configuration as an
+  app, registered in `engine/connections.ts`. They get their configuration as an
   object, never touch the database, and never put secrets or provider
   responses into error messages. What a job does at an account is decided
   from reads in the adapter's plan (`planEnsure`, `planDisable`,

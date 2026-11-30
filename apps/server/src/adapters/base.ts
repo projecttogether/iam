@@ -200,6 +200,29 @@ export function displayName(spec: AccountSpec): string {
   return `${spec.firstName} ${spec.lastName}`.trim();
 }
 
+/** How a person is named in instructions: "Ada Lovelace (ada@example.invalid)". */
+export function who(spec: AccountSpec): string {
+  return `${displayName(spec)} (${spec.email || spec.username})`;
+}
+
+/**
+ * Whether one of the emails is the person's work email, compared the way the
+ * ownership rules compare them (trimmed, case-insensitive). The one predicate
+ * behind "this account is not someone else's", shared by the adapters' account
+ * lookup and the account comparison.
+ */
+export function emailMatches(emails: Iterable<unknown>, workEmail: string): boolean {
+  const wanted = workEmail.trim().toLowerCase();
+  if (!wanted) return false;
+  for (const email of emails) {
+    const value = String(email ?? "")
+      .trim()
+      .toLowerCase();
+    if (value && value === wanted) return true;
+  }
+  return false;
+}
+
 export type EnsureResult = {
   kind: "ensure";
   account: ExternalAccount;
@@ -286,13 +309,27 @@ export type AccountPlan = {
   /** The managed groups the job adds and removes; null when it leaves the groups alone. Only `plan` fills them in. */
   groupsToAdd: string[] | null;
   groupsToRemove: string[] | null;
+  /**
+   * Why the groups were left unfinished, when reading them failed. The account
+   * step still counts: a group never holds up a job, and the rehearsal records
+   * the same error.
+   */
+  groupError: string;
 };
 
 export function accountPlan(
   change: PlanChange,
   values: Partial<Omit<AccountPlan, "change">> = {},
 ): AccountPlan {
-  return { change, also: [], refusal: "", groupsToAdd: null, groupsToRemove: null, ...values };
+  return {
+    change,
+    also: [],
+    refusal: "",
+    groupsToAdd: null,
+    groupsToRemove: null,
+    groupError: "",
+    ...values,
+  };
 }
 
 export type TestResult = { ok: boolean; message: string };
@@ -366,7 +403,7 @@ export interface AdapterInfo {
   /** Whether a connection with these (non-secret) settings has groups. */
   groupsEnabled(settings: Record<string, unknown>): boolean;
   /** Whether the adapter can import its groups. */
-  importsGroups(): boolean;
+  readonly importsGroups: boolean;
 }
 
 export type AdapterClass = AdapterInfo &
@@ -393,14 +430,10 @@ export abstract class Adapter {
     return this.supportsGroups;
   }
 
-  static importsGroups(this: AdapterClass): boolean {
-    return this.supportsGroups && this.prototype.listGroups !== Adapter.prototype.listGroups;
-  }
+  static readonly importsGroups: boolean = false;
 
   readonly config: Record<string, unknown>;
   readonly options: AdapterOptions;
-  /** Whether this adapter's connection has groups (the class's answer, or its settings'). */
-  supportsGroups: boolean;
 
   constructor(config: Record<string, unknown>, options: AdapterOptions = {}) {
     const info = this.info;
@@ -408,7 +441,11 @@ export abstract class Adapter {
     for (const spec of info.fields) if (spec.default !== null) this.config[spec.name] = spec.default;
     for (const [key, value] of Object.entries(config)) if (!isBlank(value)) this.config[key] = value;
     this.options = options;
-    this.supportsGroups = info.supportsGroups;
+  }
+
+  /** Whether this connection has groups: the class's answer for its settings. The one settings-aware answer; the class flag says what the kind of app supports. */
+  groupsEnabled(): boolean {
+    return this.info.groupsEnabled(this.config);
   }
 
   /** The class's description of itself. */
@@ -506,14 +543,9 @@ export abstract class Adapter {
    * J. Smith); a different email shows it does.
    */
   checkSameEmail(username: string, emails: Iterable<unknown>, spec: AccountSpec): void {
-    const known = new Set<string>();
-    for (const email of emails) {
-      const value = String(email ?? "")
-        .trim()
-        .toLowerCase();
-      if (value) known.add(value);
-    }
-    if (known.size > 0 && spec.email && !known.has(spec.email.trim().toLowerCase())) {
+    const list = [...emails];
+    const known = list.some((email) => String(email ?? "").trim() !== "");
+    if (known && spec.email && !emailMatches(list, spec.email)) {
       throw new AdapterError(
         `The ${this.label} username ${username} belongs to a user with a different ` +
           "email. Nothing was changed. Check the person's username and work email.",
@@ -614,16 +646,17 @@ export abstract class Adapter {
 
   /** Steps for a person when this app cannot or may not make a change. */
   manualInstructions(action: JobActionName, spec: AccountSpec, groups: string[]): string {
-    const who = `${displayName(spec)} (${spec.email || spec.username})`;
-    if (action === "disable_account") return `Remove or disable the ${this.label} account of ${who}.`;
-    const lines = [`Make sure ${who} has an active ${this.label} account.`];
+    const name = who(spec);
+    if (action === "disable_account") return `Remove or disable the ${this.label} account of ${name}.`;
+    const lines = [`Make sure ${name} has an active ${this.label} account.`];
     if (groups.length > 0) lines.push(`${this.groupLabel}: ${groups.join(", ")}.`);
     return lines.join("\n");
   }
 
   // -- provisioning plans ----------------------------------------------------
-  // Reads only. A job and its rehearsal both follow them; read-only mode lets
-  // `plan` through, which runs the others.
+  // Reads only, and pure in the account they are given. A job and its rehearsal
+  // both run `execute` below; read-only mode lets `plan` through, which runs
+  // the others.
 
   /** The account step of ensureAccount for the account findAccount found (null: no account). */
   async planEnsure(_spec: AccountSpec, account: ExternalAccount | null): Promise<AccountPlan> {
@@ -639,7 +672,7 @@ export abstract class Adapter {
 
   /** Whether a job with this action changes the account's groups. */
   changesGroups(action: JobActionName): boolean {
-    if (!this.supportsGroups) return false;
+    if (!this.groupsEnabled()) return false;
     return action !== "disable_account" || this.removeGroupsOnDisable;
   }
 
@@ -659,6 +692,96 @@ export abstract class Adapter {
     return { current, add, remove };
   }
 
+  // -- plan and operations: one path --------------------------------------------
+
+  /**
+   * What ensureAccount or disableAccount (`action`) does with the account
+   * found, and in "wet" mode carries it out. In "dry" mode nothing changes:
+   * `plan` is the rehearsal's answer, made by the same path a job runs, so the
+   * rehearsal says what the job will do. A failing group step never stops the
+   * account step: its error lands in `plan.groupError` (dry) or the result's
+   * `groupError` (wet). A refused ensure changes nothing; a refused disable
+   * removes the groups first. For an account a dry run cannot create, the
+   * groups a new account gets stand in for its current groups.
+   */
+  private async execute(
+    action: JobActionName,
+    spec: AccountSpec,
+    options: { externalId?: string; groups?: Set<string>; managedGroups: Set<string>; found?: Found },
+    mode: "dry" | "wet",
+  ): Promise<{ plan: AccountPlan; result: EnsureResult | DisableResult | null }> {
+    const disabling = action === "disable_account";
+    const found = options.found === undefined ? LOOK_UP : options.found;
+    let account = found === LOOK_UP ? await this.findAccount(spec, options.externalId ?? "") : found;
+    const plan = disabling ? await this.planDisable(spec, account) : await this.planEnsure(spec, account);
+    let result: EnsureResult | DisableResult | null = null;
+    if (!disabling) {
+      // Ensure: the account step comes first; a refusal stops before anything changes.
+      if (plan.refusal) {
+        if (mode === "wet") throw new AdapterError(plan.refusal);
+        return { plan, result };
+      }
+      if (mode === "wet") {
+        if (plan.change === "create") {
+          result = await this.createAccount(spec);
+          account = result.account;
+        } else {
+          result = ensureResult(account!);
+          if (plan.change === "reactivate") {
+            account = await this.setActive(account!, true);
+            result.account = account;
+            result.reactivated = true;
+          }
+        }
+      }
+    } else if (account === null) {
+      // Disable with no account found: nothing to change.
+      return {
+        plan,
+        result:
+          mode === "wet" ? disableResult(null, { notes: ["No account found; nothing to disable."] }) : null,
+      };
+    } else if (mode === "wet") {
+      result = disableResult(account);
+    }
+    if (this.changesGroups(action)) {
+      const wanted = disabling ? new Set<string>() : (options.groups ?? new Set<string>());
+      const target = account;
+      try {
+        const { current, add, remove } = await this.planGroups(target, wanted, options.managedGroups);
+        plan.groupsToAdd = add;
+        plan.groupsToRemove = remove;
+        if (mode === "wet" && result !== null) {
+          for (const groupId of add) {
+            await this.addToGroup(target!, groupId);
+            if (result.kind === "ensure") result.groupsAdded.push(groupId);
+          }
+          for (const groupId of remove) {
+            await this.removeFromGroup(target!, groupId);
+            result.groupsRemoved.push(groupId);
+          }
+          const removed = new Set(result.groupsRemoved);
+          target!.groups = new Set([...current, ...wanted].filter((group) => !removed.has(group)));
+        }
+      } catch (error) {
+        const failure = asError(error);
+        if (mode === "dry") plan.groupError = failure.message;
+        else {
+          if (result !== null) result.groupError = failure;
+          if (target !== null) target.groups = null;
+        }
+      }
+    }
+    if (disabling && mode === "wet" && result !== null && result.kind === "disable") {
+      if (plan.refusal) throw new AdapterError(plan.refusal);
+      if (plan.change === "disable" || plan.change === "delete") {
+        result.account = await this.setActive(account!, false);
+        result.changed = true;
+      }
+    }
+    return { plan, result };
+  }
+
   /**
    * What ensureAccount or disableAccount (`action`) would do with the account
    * found: the plan a rehearsal describes.
@@ -668,21 +791,7 @@ export abstract class Adapter {
     spec: AccountSpec,
     options: { found: ExternalAccount | null; groups: Set<string>; managedGroups: Set<string> },
   ): Promise<AccountPlan> {
-    const disabling = action === "disable_account";
-    const { found } = options;
-    const plan = disabling ? await this.planDisable(spec, found) : await this.planEnsure(spec, found);
-    // A refused ensure changes nothing; a refused disable removes the groups first.
-    if ((plan.refusal && !disabling) || (disabling && found === null)) return plan;
-    if (!this.changesGroups(action)) return plan;
-    const wanted = disabling ? new Set<string>() : options.groups;
-    try {
-      const { add, remove } = await this.planGroups(found, wanted, options.managedGroups);
-      plan.groupsToAdd = add;
-      plan.groupsToRemove = remove;
-    } catch (error) {
-      // The job stops at the refusal whether or not it reads the groups.
-      if (!plan.refusal) throw error;
-    }
+    const { plan } = await this.execute(action, spec, options, "dry");
     return plan;
   }
 
@@ -699,73 +808,16 @@ export abstract class Adapter {
     spec: AccountSpec,
     options: { externalId?: string; groups: Set<string>; managedGroups: Set<string>; found?: Found },
   ): Promise<EnsureResult> {
-    const found = options.found === undefined ? LOOK_UP : options.found;
-    let account = found === LOOK_UP ? await this.findAccount(spec, options.externalId ?? "") : found;
-    const plan = await this.planEnsure(spec, account);
-    if (plan.refusal) throw new AdapterError(plan.refusal);
-    let result: EnsureResult;
-    if (plan.change === "create") {
-      result = await this.createAccount(spec);
-      account = result.account;
-    } else {
-      result = ensureResult(account!);
-      if (plan.change === "reactivate") {
-        account = await this.setActive(account!, true);
-        result.account = account;
-        result.reactivated = true;
-      }
-    }
-    if (this.changesGroups("ensure_account")) {
-      const target = account!;
-      try {
-        const { current, add, remove } = await this.planGroups(target, options.groups, options.managedGroups);
-        for (const groupId of add) {
-          await this.addToGroup(target, groupId);
-          result.groupsAdded.push(groupId);
-        }
-        for (const groupId of remove) {
-          await this.removeFromGroup(target, groupId);
-          result.groupsRemoved.push(groupId);
-        }
-        const removed = new Set(result.groupsRemoved);
-        target.groups = new Set([...current, ...options.groups].filter((group) => !removed.has(group)));
-      } catch (error) {
-        result.groupError = asError(error);
-        target.groups = null;
-      }
-    }
-    return result;
+    const { result } = await this.execute("ensure_account", spec, options, "wet");
+    return result as EnsureResult;
   }
 
   async disableAccount(
     spec: AccountSpec,
     options: { externalId?: string; managedGroups: Set<string>; found?: Found },
   ): Promise<DisableResult> {
-    const found = options.found === undefined ? LOOK_UP : options.found;
-    const account = found === LOOK_UP ? await this.findAccount(spec, options.externalId ?? "") : found;
-    const plan = await this.planDisable(spec, account);
-    if (account === null) return disableResult(null, { notes: ["No account found; nothing to disable."] });
-    const result = disableResult(account);
-    if (this.changesGroups("disable_account")) {
-      try {
-        const { current, remove } = await this.planGroups(account, new Set(), options.managedGroups);
-        for (const groupId of remove) {
-          await this.removeFromGroup(account, groupId);
-          result.groupsRemoved.push(groupId);
-        }
-        const removed = new Set(result.groupsRemoved);
-        account.groups = new Set([...current].filter((group) => !removed.has(group)));
-      } catch (error) {
-        result.groupError = asError(error);
-        account.groups = null;
-      }
-    }
-    if (plan.refusal) throw new AdapterError(plan.refusal);
-    if (plan.change === "disable" || plan.change === "delete") {
-      result.account = await this.setActive(account, false);
-      result.changed = true;
-    }
-    return result;
+    const { result } = await this.execute("disable_account", spec, options, "wet");
+    return result as DisableResult;
   }
 
   // -- other kinds -------------------------------------------------------------
@@ -820,7 +872,7 @@ const READS: ReadonlySet<string> = new Set<string>([
   "label",
   "kind",
   "groupLabel",
-  "supportsGroups",
+  "groupsEnabled",
   "supportsAccountListing",
   "removeGroupsOnDisable",
   // Reads. Some sign in first (an access token); none changes anything.
