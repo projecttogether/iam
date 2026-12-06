@@ -195,6 +195,20 @@ describe("identity request page", () => {
     expect(await screen.findByRole("heading", { name: "Requested" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Decide" })).not.toBeInTheDocument();
   });
+
+  it("shows the reference as text when the sender's address is not http(s)", async () => {
+    // Security: the API accepts only http(s) addresses; should another scheme
+    // get through, the page shows it as text, not as a link.
+    user.current = me("approver");
+    stubApi({
+      "GET /identity-requests/5": {
+        body: identityRequest({ externalUrl: "javascript:alert(document.domain)" }),
+      },
+    });
+    renderPage(<RequestPage id={5} />);
+    expect(await screen.findByText("HD-42")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "HD-42" })).not.toBeInTheDocument();
+  });
 });
 
 describe("approve page", () => {

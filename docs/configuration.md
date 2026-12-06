@@ -33,7 +33,7 @@ Deploy workflow deploys the app: [deployment.md](deployment.md#settings).
 | `BOOTSTRAP_ADMIN_EMAILS` | empty | Verified addresses that may claim the first admin while no active admin exists. |
 | `OIDC_AUTHORIZATION_ENDPOINT`, `OIDC_TOKEN_ENDPOINT`, `OIDC_USERINFO_ENDPOINT`, `OIDC_JWKS_ENDPOINT` | from discovery | Only for providers without a discovery document; they win over its values. With all four set, sign-in also works when the provider has none (sign-out then stays local). |
 | `SESSION_HOURS` | `12` | How long a sign-in lasts. Also the longest time a role removed at the sign-in provider still works ([authentication.md](authentication.md)). |
-| `SECURE_HSTS_INCLUDE_SUBDOMAINS` | `1` | With an `https` `APP_URL`, HSTS covers subdomains too. |
+| `SECURE_HSTS_INCLUDE_SUBDOMAINS` | `1` | With an `https` `APP_URL`, HSTS covers subdomains too. Browsers then refuse plain HTTP for a year for *every* subdomain of the app's own host — for `iam.example.org`, also `mail.iam.example.org` and anything under it — so set `0` first if any subdomain of that host is not on HTTPS. |
 | `HEALTHCHECK_TOKEN` | empty | Shows details on `/-/readyz` for requests with `X-Health-Token`. |
 | `READ_ONLY` | `0` | `1`: read-only mode. The app reads connected apps but changes nothing in them and sends no email; jobs only check what they would change ([architecture.md](architecture.md#read-only-mode)). Set it for web and worker alike (`compose.yaml` does). Any value other than `1`/`0` (or `true`/`false`, `yes`/`no`, `on`/`off`) stops the app from starting. |
 | `TZ` | `UTC` | Time zone for dates, start and end days, and the schedule. |

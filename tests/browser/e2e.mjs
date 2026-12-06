@@ -85,6 +85,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // Security: nothing the app loads may be blocked by the Content-Security-Policy
+  // (style-src allows only the app's own files, the page's nonce and sonner's styles).
+  page.on("console", (message) => {
+    if (message.type() === "error" && message.text().includes("Content Security Policy")) {
+      errors.push(message.text());
+    }
+  });
 
   // Sign in through Keycloak; /iam/admins makes the user an admin.
   await page.goto(`${BASE_URL}/`);
