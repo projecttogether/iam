@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Env, MiddlewareHandler } from "hono";
 import type { z } from "zod";
+import { getCookie } from "hono/cookie";
 import { ROLE_RANK } from "@iam/shared/labels";
 import { config } from "../config";
 import type { Role, User } from "../db/schema";
-import { currentSession } from "../auth/session";
+import {
+  csrfCookie,
+  csrfMatches,
+  csrfTokenOf,
+  currentSession,
+  sessionCookie,
+  setCsrfCookie,
+} from "../auth/session";
 import { logger } from "../logger";
 import type { AppEnv } from "./env";
 import { AppError, badRequest, parseWith, unauthorized } from "./errors";
@@ -57,6 +65,34 @@ export const sameOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const allowed = new URL(config().APP_URL).origin;
   if (origin ? origin !== allowed : c.req.header("sec-fetch-site") !== "same-origin") {
     throw new AppError(403, "forbidden", "Cross-site request rejected");
+  }
+  await next();
+};
+
+/**
+ * Cross-site request protection for cookie sessions, the second lock behind
+ * `sameOrigin` (which closes the gap Origin and Sec-Fetch-Site headers leave
+ * on very old browsers): safe requests mint the `iam_csrf` cookie — the HMAC
+ * of the session cookie's token, which only this server can name — and every
+ * change must carry it back in `X-CSRF-Token`. Requests without a session
+ * cookie pass: they are not session requests (the API for other apps has its
+ * own bearer key).
+ */
+export const csrfProtect: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const sessionToken = getCookie(c, sessionCookie());
+  if (!sessionToken) return next();
+  const given = getCookie(c, csrfCookie());
+  if (SAFE_METHODS.has(c.req.method)) {
+    if (given !== csrfTokenOf(sessionToken)) setCsrfCookie(c, sessionToken);
+  } else {
+    // Security: the change must carry the cookie the server minted, in the
+    // header — and the cookie with it. The header alone already stops a
+    // cross-site page (it cannot set one), but a cookie that disagrees says
+    // the value did not come from this server's minting.
+    const header = c.req.header("x-csrf-token");
+    if (header === undefined || header !== given || !csrfMatches(sessionToken, header)) {
+      throw new AppError(403, "csrf", "The page may have changed. Reload it and try again.");
+    }
   }
   await next();
 };

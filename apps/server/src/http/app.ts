@@ -5,7 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
 import type { AppEnv } from "./env";
 import { AppError, zodFieldErrors } from "./errors";
-import { authenticate, requestId, requestLog, sameOrigin } from "./middleware";
+import { authenticate, csrfProtect, requestId, requestLog, sameOrigin } from "./middleware";
 import { styleSources } from "./csp";
 import { compression } from "./compression";
 import { webApp } from "./static";
@@ -126,7 +126,7 @@ export function createApp() {
     c.header("cache-control", "no-store");
     await next();
   });
-  api.use("*", bodyLimit({ maxSize: 2 * 1024 * 1024 }), sameOrigin, authenticate);
+  api.use("*", bodyLimit({ maxSize: 2 * 1024 * 1024 }), sameOrigin, authenticate, csrfProtect);
   for (const module of API_MODULES) api.route("/", module);
   app.route("/api/v1", api);
   // Other apps, with an API key instead of a session (docs/api.md).

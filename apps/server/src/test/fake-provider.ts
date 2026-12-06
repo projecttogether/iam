@@ -183,7 +183,8 @@ function setEnv(name: string, value: string | undefined) {
 }
 
 /** The value of a cookie a response sets (the last one, when it sets it more than once), or undefined. */
-export function setCookie(response: Response, name: string): string | undefined {
+/** The value of a Set-Cookie line, from a Response or the parsed answer of the test `request`. */
+export function setCookie(response: { headers: Headers }, name: string): string | undefined {
   let value: string | undefined;
   for (const line of response.headers.getSetCookie()) {
     const [pair] = line.split(";");
