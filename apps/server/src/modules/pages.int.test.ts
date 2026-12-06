@@ -5,6 +5,7 @@ import { jobs, tasks } from "../db/schema";
 import { startWorkflow } from "../engine/lifecycle";
 import { makeUser, standardSetup, useEngineFixtures } from "../test/fixtures";
 import { request, signInWithTestHeader } from "../test/helpers";
+import { SONNER_STYLE_HASH, styleSources } from "../http/csp";
 
 /**
  * Port of tests/test_views.py: which role reads and changes what. The Django
@@ -159,10 +160,11 @@ describe("pages and permissions", () => {
     }
   });
 
-  it("allows no inline scripts, while the inline styles of the web app still apply", async () => {
-    // The Django test kept style="" out of its templates, which its policy
-    // (style-src 'self') would have blocked silently. The web app sets inline
-    // styles, so style-src allows them; scripts stay limited to the app's own.
+  it("allows no inline scripts and no inline styles but the ones the app writes", async () => {
+    // Security: no 'unsafe-inline' for styles — the policy names the app's
+    // runtime styles one by one (http/csp.ts): the style nonce of the page,
+    // the hash of sonner's toast styles (app.test.ts checks it against the
+    // installed sonner) and the hash of the empty text sonner starts with.
     const response = await request("GET", "/-/healthz");
     const policy = Object.fromEntries(
       response.headers
@@ -173,6 +175,10 @@ describe("pages and permissions", () => {
     );
     expect(policy["default-src"]).toEqual(["'self'"]);
     expect(policy["script-src"]).toEqual(["'self'"]);
-    expect(policy["style-src"]).toContain("'unsafe-inline'");
+    expect(policy["style-src"]).toEqual(styleSources());
+    expect(styleSources()[0]).toBe("'self'");
+    expect(styleSources()[1]).toMatch(/^'nonce-[\w+/=]+='?$/);
+    expect(styleSources()).toContain(SONNER_STYLE_HASH);
+    expect(styleSources().at(-1)).toBe("'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='");
   });
 });

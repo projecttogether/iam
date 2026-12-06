@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { AppEnv } from "./env";
 import { config } from "../config";
+import { STYLE_NONCE } from "./csp";
 import { SERVER_ROOT } from "../paths";
 import { withErrorReportingSettings } from "../error-reporting";
 
@@ -12,6 +13,17 @@ import { withErrorReportingSettings } from "../error-reporting";
  * app route. Text assets go out as their brotli or gzip copies from the build
  * (scripts/compress-assets.mjs) when the browser accepts them.
  */
+
+/** index.html with everything the server adds to it (cached per process). */
+export function prepareIndex(html: string): string {
+  // The nonce of the Content-Security-Policy's style sources (csp.ts): the
+  // web app reads it and hands it to the styles written at runtime.
+  return withErrorReportingSettings(html).replace(
+    "</head>",
+    `<meta name="csp-style-nonce" content="${STYLE_NONCE}" />\n</head>`,
+  );
+}
+
 export function webApp() {
   const root = config().WEB_DIST_DIR ?? path.resolve(SERVER_ROOT, "../web/dist");
   const relativeRoot = path.relative(process.cwd(), root) || ".";
@@ -31,7 +43,7 @@ export function webApp() {
   app.get("*", async (c) => {
     if (!c.req.header("accept")?.includes("text/html")) return c.notFound();
     try {
-      indexHtml ??= withErrorReportingSettings(await readFile(path.join(root, "index.html"), "utf8"));
+      indexHtml ??= prepareIndex(await readFile(path.join(root, "index.html"), "utf8"));
     } catch {
       return c.text("The web app is not built. Run `npm run build` or use the Vite dev server.", 503);
     }
