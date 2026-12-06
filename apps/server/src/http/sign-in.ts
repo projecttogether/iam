@@ -3,7 +3,6 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { config } from "../config";
 import { logger } from "../logger";
 import type { AppEnv } from "./env";
-import { byAddress, rateLimit } from "./rate-limit";
 import {
   authorizationUrl,
   callbackUrl,
@@ -75,25 +74,8 @@ function writeStates(c: Context, states: StoredState[]) {
 
 const toSignIn = (c: Context, error: "denied" | "unavailable") => c.redirect(`/login?error=${error}`, 302);
 
-/**
- * Security: a flood of sign-in attempts gets 429s. Behind the reverse proxy of
- * a deployment every client shares its address, so this bounds the flood as a
- * whole — which is still what a flood is. Reading the proxy's forwarding
- * headers instead would need a trust configuration: a spoofable one when the
- * app is reached directly, which the rate limit must not be. 600 a minute is
- * ten sign-ins a second, far past any organization's morning; a flood sits on
- * top of it until the window turns.
- */
-const startsPerMinute = rateLimit({
-  name: "sign-in",
-  limit: 600,
-  windowSeconds: 60,
-  keyOf: byAddress,
-});
-
 export function signInRoutes() {
   const app = new Hono<AppEnv>();
-  app.use("/oidc/*", startsPerMinute);
 
   app.get("/oidc/authenticate/", async (c) => {
     if (!config().oidcEnabled) return toSignIn(c, "unavailable");
