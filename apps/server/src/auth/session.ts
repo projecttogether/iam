@@ -21,7 +21,7 @@ export function cookieName(name: string): string {
   return secureCookies() ? `__Host-${name}` : name;
 }
 
-export const sessionCookie = () => cookieName("iam_session");
+const sessionCookie = () => cookieName("iam_session");
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -87,48 +87,12 @@ export async function currentSession(c: Context): Promise<{ user: User; idToken:
 export async function endSession(c: Context): Promise<string> {
   const token = getCookie(c, sessionCookie());
   deleteCookie(c, sessionCookie(), { path: "/", secure: secureCookies() });
-  deleteCookie(c, csrfCookie(), { path: "/", secure: secureCookies() });
   if (!token || token.length > 200) return "";
   const [row] = await getDb()
     .delete(sessions)
     .where(eq(sessions.id, hash(token)))
     .returning({ idToken: sessions.idToken });
   return row?.idToken ?? "";
-}
-
-// -- cross-site request tokens (the CSRF cookie) ---------------------------------------
-
-/** The cookie the web app echoes back in X-CSRF-Token. */
-export const csrfCookie = () => cookieName("iam_csrf");
-
-/**
- * The CSRF token of a session: the HMAC of the session cookie's token with
- * AUTH_SECRET, so only this server can name it for a session. Safe requests
- * mint it into the `iam_csrf` cookie; the web app copies that cookie into
- * the `X-CSRF-Token` header of every change, which must match it
- * (double submit). With `sameOrigin`, a change then needs a same-origin
- * request header this server signed — whatever a cross-site page can send.
- */
-export function csrfTokenOf(sessionToken: string): string {
-  return createHmac("sha256", `iam-csrf:${config().AUTH_SECRET}`).update(sessionToken).digest("base64url");
-}
-
-/** Whether the `X-CSRF-Token` of a change is the one this server minted. */
-export function csrfMatches(sessionToken: string, given: string | undefined): boolean {
-  const expected = Buffer.from(csrfTokenOf(sessionToken));
-  const provided = Buffer.from(given ?? "");
-  return provided.length === expected.length && timingSafeEqual(provided, expected);
-}
-
-/** Sets (or replaces) the CSRF cookie of the request's session. */
-export function setCsrfCookie(c: Context, sessionToken: string) {
-  setCookie(c, csrfCookie(), csrfTokenOf(sessionToken), {
-    httpOnly: false,
-    secure: secureCookies(),
-    sameSite: "Lax",
-    path: "/",
-    maxAge: config().SESSION_HOURS * 3600,
-  });
 }
 
 // -- signed values (the sign-in's state cookie) ------------------------------------

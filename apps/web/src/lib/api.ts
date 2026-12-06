@@ -41,32 +41,6 @@ export function sessionEnded() {
   onUnauthorized?.();
 }
 
-/** Changes that need no CSRF token. */
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-
-/**
- * The CSRF cookie's name, as the server writes it (`__Host-` on HTTPS). The
- * server mints the cookie on any safe request; the header of every change
- * must carry its value back (double submit).
- */
-const csrfCookieName = () => (window.location.protocol === "https:" ? "__Host-iam_csrf" : "iam_csrf");
-
-/** The CSRF token the server minted for this session, or undefined. */
-function csrfToken(): string | undefined {
-  const wanted = `${csrfCookieName()}=`;
-  const cookie = document.cookie
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(wanted));
-  return cookie?.slice(wanted.length);
-}
-
-/** The `X-CSRF-Token` header, when the change needs one. */
-function csrfHeader(method: string): Record<string, string> {
-  const token = SAFE_METHODS.has(method) ? undefined : csrfToken();
-  return token === undefined ? {} : { "x-csrf-token": token };
-}
-
 /** Reads an answer of the API: its JSON (null when unreadable), or an ApiError for an error status. */
 export async function parseResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
@@ -95,35 +69,18 @@ async function request<T>(
   method: string,
   path: string,
   options: { query?: Query; body?: unknown; signal?: AbortSignal } = {},
-  /** The one retry after the server minted a fresh CSRF cookie. */
-  retried = false,
 ): Promise<T> {
   const response = await fetch(apiUrl(path, options.query), {
     method,
     credentials: "same-origin",
-    headers: {
-      ...(options.body === undefined
+    headers:
+      options.body === undefined
         ? { accept: "application/json" }
-        : { accept: "application/json", "content-type": "application/json" }),
-      ...csrfHeader(method),
-    },
+        : { accept: "application/json", "content-type": "application/json" },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal,
   });
-  try {
-    return await parseResponse<T>(response);
-  } catch (error) {
-    // A change without (or with a stale) CSRF cookie: any safe request mints
-    // one, so ask for it and try the change once more.
-    if (retried || !(error instanceof ApiError) || error.status !== 403 || error.code !== "csrf") {
-      throw error;
-    }
-    await fetch(apiUrl("/auth-config"), {
-      credentials: "same-origin",
-      headers: { accept: "application/json" },
-    });
-    return request<T>(method, path, options, true);
-  }
+  return parseResponse<T>(response);
 }
 
 /** Uploads one file as multipart form data (field `file`). */
@@ -133,7 +90,7 @@ async function upload<T>(path: string, file: File, signal?: AbortSignal): Promis
   const response = await fetch(apiUrl(path), {
     method: "POST",
     credentials: "same-origin",
-    headers: { accept: "application/json", ...csrfHeader("POST") },
+    headers: { accept: "application/json" },
     body,
     signal,
   });

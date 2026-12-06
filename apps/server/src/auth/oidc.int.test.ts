@@ -257,37 +257,6 @@ describe("sign-in with OpenID Connect", () => {
     expect(bound!.lastLogin).not.toBeNull();
   });
 
-  it("mints the CSRF cookie on safe requests and demands it back on changes", async () => {
-    // Security: a cross-site page cannot read the cookie (same-origin) or name
-    // the token (HMAC of the session token), so a change it triggers without
-    // the cookie's value in the header is rejected (double submit).
-    await createUser("approver", "ada@example.invalid");
-    provider.userInfo = claims({ name: "Ada Lovelace" });
-    const { session } = await signIn(provider);
-    const cookie = sessionCookie(session!);
-
-    // A safe request mints the cookie, readable by the web app (no HttpOnly).
-    const me = await request("GET", "/api/v1/me", { headers: cookie });
-    const csrf = setCookie(me, "iam_csrf");
-    expect(csrf).toBeTruthy();
-    expect(me.headers.getSetCookie().find((line) => line.startsWith("iam_csrf="))).not.toMatch(/httponly/i);
-
-    // A change must carry the cookie and its value in X-CSRF-Token.
-    const change = (extra: Record<string, string> = {}, withCsrfCookie = true) =>
-      request("POST", "/api/v1/auth/logout", {
-        headers: {
-          ...cookie,
-          ...(withCsrfCookie ? { cookie: `${cookie.cookie}; iam_csrf=${csrf}` } : {}),
-          ...extra,
-        },
-      });
-    expect((await change({}, false)).body.error.code).toBe("csrf");
-    expect((await change({ "x-csrf-token": csrf! }, false)).body.error.code).toBe("csrf");
-    expect((await change({ "x-csrf-token": "not-the-token" })).body.error.code).toBe("csrf");
-    const done = await change({ "x-csrf-token": csrf! });
-    expect(done.status).toBe(200);
-  });
-
   it("exchanges the code for the callback URL of APP_URL, wherever a proxy forwards the callback", async () => {
     overrideConfigForTests({ APP_URL: "http://iam.example.invalid" });
     await createUser("viewer", "ada@example.invalid");
@@ -436,16 +405,7 @@ describe("sign-in with OpenID Connect", () => {
   it("signs out of the app and the provider with the session's ID token", async () => {
     await createUser("viewer", "ada@example.invalid");
     const { session } = await signIn(provider);
-    // The change needs the CSRF cookie a safe request minted, and its value in
-    // the header (as the web app sends it).
-    const me = await request("GET", "/api/v1/me", { headers: sessionCookie(session!) });
-    const csrf = setCookie(me, "iam_csrf");
-    const response = await request("POST", "/api/v1/auth/logout", {
-      headers: {
-        cookie: `${sessionCookie(session!).cookie}; iam_csrf=${csrf}`,
-        "x-csrf-token": csrf!,
-      },
-    });
+    const response = await request("POST", "/api/v1/auth/logout", { headers: sessionCookie(session!) });
     expect(response.status).toBe(200);
     const redirect = new URL(response.body.redirect);
     expect(redirect.href.startsWith(DISCOVERY.end_session_endpoint)).toBe(true);
