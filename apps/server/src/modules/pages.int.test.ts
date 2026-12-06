@@ -5,7 +5,7 @@ import { jobs, tasks } from "../db/schema";
 import { startWorkflow } from "../engine/lifecycle";
 import { makeUser, standardSetup, useEngineFixtures } from "../test/fixtures";
 import { request, signInWithTestHeader } from "../test/helpers";
-import { SONNER_STYLE_HASH, styleSources } from "../http/csp";
+import { EMPTY_STYLE_HASH, SONNER_STYLE_HASH } from "../http/csp";
 
 /**
  * Port of tests/test_views.py: which role reads and changes what. The Django
@@ -175,10 +175,11 @@ describe("pages and permissions", () => {
     );
     expect(policy["default-src"]).toEqual(["'self'"]);
     expect(policy["script-src"]).toEqual(["'self'"]);
-    expect(policy["style-src"]).toEqual(styleSources());
-    expect(styleSources()[0]).toBe("'self'");
-    expect(styleSources()[1]).toMatch(/^'nonce-[\w+/=]+='?$/);
-    expect(styleSources()).toContain(SONNER_STYLE_HASH);
-    expect(styleSources().at(-1)).toBe("'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='");
+    expect(policy["style-src"]).toEqual([
+      "'self'",
+      expect.stringMatching(/^'nonce-[\w+/]+={0,2}'$/),
+      SONNER_STYLE_HASH,
+      EMPTY_STYLE_HASH,
+    ]);
   });
 });

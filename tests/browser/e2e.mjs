@@ -86,7 +86,7 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   // Security: nothing the app loads may be blocked by the Content-Security-Policy
-  // (style-src allows only the app's own files and sonner's hashed styles).
+  // (style-src allows only the app's own files, the page's nonce and sonner's styles).
   page.on("console", (message) => {
     if (message.type() === "error" && message.text().includes("Content Security Policy")) {
       errors.push(message.text());
