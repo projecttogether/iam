@@ -24,8 +24,7 @@ workflows.
    full trust of its sender: give one only to apps you would let read the
    whole request inbox. Requests are not scoped to the key that created
    them; if senders ever need isolation from each other, that is a change to
-   this contract. The API answers a key that sends more than 300 requests a
-   minute with `429` and `Retry-After`.
+   this contract.
 3. Optional: **Admin › Settings › Notification emails** get an email for each
    new request (through the email connection).
 
@@ -51,6 +50,7 @@ names the fields to fix, with a message each.
 | `409` `request_closed` | The request was decided already, so it cannot be cancelled. |
 | `409` `reference_reused` | The reference was already used for a request with other details. |
 | `422` `validation_error` | Fix the named fields, e.g. a person type this installation does not accept. |
+| `429` `rate_limited` | The key sent more than 300 requests this minute. Try again after the seconds in `Retry-After`. |
 
 ### `GET /identity-requests/options`
 
