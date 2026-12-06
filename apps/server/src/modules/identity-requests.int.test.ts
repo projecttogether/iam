@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getDb } from "../db/client";
 import { apiKeys, appSettings, auditEvents, identityRequests, people } from "../db/schema";
 import type { PersonType } from "../db/schema";
@@ -339,18 +339,25 @@ describe("identity requests", () => {
   it("throttles a key that floods the API, and only that key", async () => {
     // Security: the rate limit of the API for other apps (modules/integration.ts)
     // is 300 requests a minute per key. A flood from one key gets 429s with
-    // Retry-After; another key is not affected.
+    // Retry-After; another key is not affected. The clock stands still, so
+    // every call falls into one window.
     const flood = await createKey("Flood");
     const quiet = await createKey("Quiet");
-    let rejected: { status: number; headers: Headers; body: { error: { code: string } } } | null = null;
-    for (let i = 0; i < 350 && !rejected; i += 1) {
-      const response = await call("GET", "/identity-requests/options", flood);
-      if (response.status === 429) rejected = response;
+    vi.setSystemTime(new Date("2026-12-06T00:01:00Z"));
+    try {
+      const statuses = new Set<number>();
+      for (let i = 0; i < 300; i += 1) {
+        statuses.add((await call("GET", "/identity-requests/options", flood)).status);
+      }
+      expect([...statuses]).toEqual([200]);
+      const rejected = await call("GET", "/identity-requests/options", flood);
+      expect(rejected.status).toBe(429);
+      expect(rejected.headers.get("retry-after")).toBe("60");
+      expect(rejected.body.error.code).toBe("rate_limited");
+      expect((await call("GET", "/identity-requests/options", quiet)).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
     }
-    expect(rejected).not.toBeNull();
-    expect(Number(rejected!.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect(rejected!.body.error.code).toBe("rate_limited");
-    expect((await call("GET", "/identity-requests/options", quiet)).status).toBe(200);
   });
 
   it("saves the person types other apps may request", async () => {
