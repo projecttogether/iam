@@ -197,8 +197,8 @@ describe("identity request page", () => {
   });
 
   it("shows the reference as text when the sender's address is not http(s)", async () => {
-    // Security: React does not sanitize href values, so a schema regression
-    // must not turn a sender's address into a script-bearing link.
+    // Security: the API accepts only http(s) addresses; should another scheme
+    // get through, the page shows it as text, not as a link.
     user.current = me("approver");
     stubApi({
       "GET /identity-requests/5": {

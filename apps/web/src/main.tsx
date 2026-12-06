@@ -16,7 +16,7 @@ declare global {
 }
 
 // Security: the Content-Security-Policy allows no inline styles; the server
-// names this process's style nonce in the page (http/csp.ts). Hand it to the
+// writes this page's style nonce into it (http/static.ts). Hand it to the
 // one library that writes styles at runtime without support for hashes.
 {
   const nonce = document.querySelector('meta[name="csp-style-nonce"]')?.getAttribute("content");
