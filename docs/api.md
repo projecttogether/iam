@@ -20,7 +20,12 @@ workflows.
    ([deployment.md](deployment.md#api-keys)). IAM keeps its SHA-256 and its
    first characters, to tell keys apart. Revoke a key that leaked or is no
    longer used; create a new one instead. Every key may read and cancel every
-   request, so a new key takes over from the one it replaces.
+   request, so a new key takes over from the one it replaces — a key is the
+   full trust of its sender: give one only to apps you would let read the
+   whole request inbox. Requests are not scoped to the key that created
+   them; if senders ever need isolation from each other, that is a change to
+   this contract. The API answers a key that sends more than 300 requests a
+   minute with `429` and `Retry-After`.
 3. Optional: **Admin › Settings › Notification emails** get an email for each
    new request (through the email connection).
 
