@@ -336,6 +336,23 @@ describe("identity requests", () => {
     expect(list.text).not.toContain(key);
   });
 
+  it("throttles a key that floods the API, and only that key", async () => {
+    // Security: the rate limit of the API for other apps (modules/integration.ts)
+    // is 300 requests a minute per key. A flood from one key gets 429s with
+    // Retry-After; another key is not affected.
+    const flood = await createKey("Flood");
+    const quiet = await createKey("Quiet");
+    let rejected: { status: number; headers: Headers; body: { error: { code: string } } } | null = null;
+    for (let i = 0; i < 350 && !rejected; i += 1) {
+      const response = await call("GET", "/identity-requests/options", flood);
+      if (response.status === 429) rejected = response;
+    }
+    expect(rejected).not.toBeNull();
+    expect(Number(rejected!.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(rejected!.body.error.code).toBe("rate_limited");
+    expect((await call("GET", "/identity-requests/options", quiet)).status).toBe(200);
+  });
+
   it("saves the person types other apps may request", async () => {
     const admin = await makeUser("admin");
     const response = await request("PUT", "/api/v1/settings", {
