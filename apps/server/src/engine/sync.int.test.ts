@@ -12,12 +12,14 @@ import {
   type TestResult,
 } from "../adapters/base";
 import { registerAdapterForTests } from "../adapters/registry";
+import { overrideConfigForTests } from "../config";
 import { addDays, today } from "../core/time";
 import { getDb } from "../db/client";
 import {
   accessProfiles,
   accounts,
   appSettings,
+  auditEvents,
   connections,
   jobs,
   people,
@@ -37,6 +39,7 @@ import { makeConnection, makePerson, makeUser, standardSetup, useEngineFixtures 
 import { noteProgress } from "../worker/liveness";
 import { PROGRESS_SECONDS, Worker } from "../worker";
 import { accountSeams, recordJobResult, recordListing } from "./accounts";
+import { testConnection } from "./connections";
 import { loadJob, locked } from "./jobs";
 import { startWorkflow } from "./lifecycle";
 import type * as LifecycleModule from "./lifecycle";
@@ -463,6 +466,104 @@ describe("reads from connections", () => {
     expect(await runDueSync()).toBeNull();
     await updateConnection(connection.id, { lastSyncAt: minutesAgo(31) });
     expect(await runDueSync()).not.toBeNull();
+  });
+
+  it("refreshes overdue connection checks independently of syncs", async () => {
+    overrideConfigForTests({ READ_ONLY: true });
+    const stale = minutesAgo(16);
+    const recent = minutesAgo(14);
+    const connection = await makeConnection({ mode: "manual", checkedAt: stale, status: "ok" });
+    const interrupted = await makeConnection({ name: "Interrupted check", checkAttemptedAt: recent });
+    const neverChecked = await makeHrConnection();
+    const fresh = await makeConnection({ name: "Recently checked", checkedAt: recent });
+    await makeConnection({ name: "Disabled", checkedAt: stale, enabled: false });
+    await makeConnection({ name: "Manual only", checkedAt: stale, adapter: "manual" });
+    await makeConnection({
+      name: "Slack without a token",
+      checkedAt: stale,
+      adapter: "slack",
+      secretData: "",
+    });
+    await makeConnection({
+      name: "Notion without a token",
+      checkedAt: stale,
+      adapter: "notion",
+      secretData: "",
+    });
+
+    await new Worker().round({ scheduleDue: false });
+    expect(STORE.calls).toEqual([]);
+
+    STORE.failWith = new ConfigurationError("Credentials refused.");
+    await runWorkerOnce();
+    const checks = () =>
+      getDb()
+        .select({
+          id: connections.id,
+          status: connections.status,
+          statusMessage: connections.statusMessage,
+          checkedAt: connections.checkedAt,
+          checkAttemptedAt: connections.checkAttemptedAt,
+        })
+        .from(connections)
+        .orderBy(connections.id);
+    const first = await checks();
+    expect(first[0]).toMatchObject({ id: connection.id, status: "ok", checkedAt: stale });
+    expect(first[1]).toMatchObject({ id: interrupted.id, status: "untested", checkedAt: null });
+    expect(first[2]).toMatchObject({
+      id: neverChecked.id,
+      status: "ok",
+      checkedAt: expect.any(Date),
+      checkAttemptedAt: expect.any(Date),
+    });
+
+    await updateConnection(interrupted.id, { checkAttemptedAt: minutesAgo(15.5) });
+    await runWorkerOnce();
+    const rows = await checks();
+    expect(rows[0]).toMatchObject({
+      id: connection.id,
+      status: "error",
+      statusMessage: "Credentials refused.",
+      checkedAt: expect.any(Date),
+    });
+    expect(rows[0]!.checkedAt!.getTime()).toBeGreaterThan(stale.getTime());
+    expect(rows[1]).toMatchObject({ id: interrupted.id, status: "untested", checkedAt: null });
+    expect(rows[3]).toMatchObject({ id: fresh.id, checkedAt: recent });
+    expect(rows.slice(4).map((row) => row.checkedAt)).toEqual([stale, stale, stale, stale]);
+
+    expect(STORE.calls).toEqual(["test"]);
+    expect(
+      await getDb().select().from(auditEvents).where(eq(auditEvents.action, "connection.tested")),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ targetId: String(connection.id), actorLabel: "Worker" }),
+      ]),
+    );
+
+    STORE.failWith = null;
+    await runWorkerOnce();
+    const retried = await checks();
+    expect(retried[1]).toMatchObject({
+      id: interrupted.id,
+      status: "ok",
+      checkedAt: expect.any(Date),
+    });
+    await runWorkerOnce();
+    expect(await checks()).toEqual(retried);
+  });
+
+  it("audits a manual test of superseded connection settings", async () => {
+    const admin = await makeUser("admin");
+    const connection = await makeConnection();
+    await updateConnection(connection.id, { settings: { url: "https://changed.example.invalid" } });
+
+    expect((await testConnection(connection, admin)).ok).toBe(true);
+
+    const [current] = await getDb().select().from(connections).where(eq(connections.id, connection.id));
+    expect(current).toMatchObject({ status: "untested", checkedAt: null });
+    expect(
+      await getDb().select().from(auditEvents).where(eq(auditEvents.action, "connection.tested")),
+    ).toEqual([expect.objectContaining({ targetId: String(connection.id), actorId: admin.id })]);
   });
 
   it("runs a failed read again sooner than its interval", async () => {

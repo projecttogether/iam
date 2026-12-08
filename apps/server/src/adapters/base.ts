@@ -557,6 +557,11 @@ export abstract class Adapter {
 
   // -- all kinds -------------------------------------------------------------
 
+  /** Whether a connection test can contact the provider with the current settings. */
+  canTestConnection(): boolean {
+    return true;
+  }
+
   abstract testConnection(): Promise<TestResult>;
 
   // -- provisioning primitives -----------------------------------------------
@@ -824,6 +829,7 @@ const READS: ReadonlySet<string> = new Set<string>([
   "supportsAccountListing",
   "removeGroupsOnDisable",
   // Reads. Some sign in first (an access token); none changes anything.
+  "canTestConnection",
   "testConnection",
   "listGroups",
   "listAccounts",

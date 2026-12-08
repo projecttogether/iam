@@ -207,11 +207,12 @@ Once a minute the worker:
 2. starts offboarding for people whose end date has passed (planned people
    only when they have an account or an app user);
 3. completes open workflows whose jobs are all done;
-4. after the queued jobs, runs the one people import or account comparison
-   that is most overdue. A slow connection holds up the jobs for one read,
-   and the jobs queued meanwhile run next. A read that failed, or whose
-   worker stopped during it, comes again after 15 minutes, then 30, 60 and
-   so on, never later than its interval.
+4. after the queued jobs, runs the most overdue people import or account
+   comparison, then one due connection check. A check records the result on
+   the connection and adds an audit event when the status changes. If the
+   worker stops during a check, that connection waits 15 minutes before its
+   next check. An import or comparison that failed or was interrupted comes
+   again after 15 minutes, then 30, 60 and so on, never later than its interval.
 
 Both automatic starts can be turned off in Admin › Settings. With several
 workers, one at a time runs the schedule and one at a time reads from
