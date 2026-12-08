@@ -215,6 +215,7 @@ export const connections = pgTable(
       .notNull()
       .$default(() => ""),
     checkedAt: stamp("checked_at"),
+    checkAttemptedAt: stamp("check_attempted_at").default(sql`NULL`),
     groupsSyncedAt: stamp("groups_synced_at"),
     lastSyncAt: stamp("last_sync_at"),
     createdAt: stamp("created_at").notNull().$defaultFn(now),

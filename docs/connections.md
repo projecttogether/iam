@@ -63,6 +63,13 @@ same rules.
 | Compare accounts now | Reads all accounts. Shown only when the app can list accounts. |
 | Import people now | For people imports: runs the import at once. |
 
+An enabled connection is due for a check 15 minutes after its last attempt.
+The worker checks one due connection per minute, starting with connections
+that have gone longest without an attempt. **Last check** and **State**
+show the latest completed result. Checks also run in read-only mode. The
+worker skips connections without an API to check, including Slack and Notion
+when they have no token.
+
 The worker also runs comparisons and imports on their own, every
 "Compare accounts every (minutes)" or "Import people every (minutes)". 0 turns
 the schedule off.

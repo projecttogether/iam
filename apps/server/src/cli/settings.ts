@@ -5,7 +5,7 @@ import { adapterClasses, getAdapterClass } from "../adapters/registry";
 import { appSettings, connections, type Connection } from "../db/schema";
 import { q } from "../db/tx";
 import { operator } from "../engine/audit";
-import { adapterClassOf, kindOf } from "../engine/connections";
+import { adapterClassOf, kindOf, testConnection } from "../engine/connections";
 import { exclusive, SYNC_LOCK_ID } from "../engine/schedule";
 import { compareAccounts, importGroups, importPeople } from "../engine/sync";
 import { AppError, parseWith } from "../http/errors";
@@ -20,7 +20,6 @@ import {
   newConnectionSchema,
   runAnswer,
   savedSecrets,
-  testConnection,
   updateConnection,
 } from "../modules/connections";
 import { saveSettings, settingsView } from "../modules/settings";
@@ -213,7 +212,7 @@ async function remove(id: number, command: string, io: Io) {
 /** The test button: the result on stdout; exit 1 when the connection fails. */
 async function test(id: number, command: string, io: Io): Promise<number> {
   const connection = await found(`No connection has the ID ${id}.`, () => connectionOr404(id));
-  const result = await testConnection(operator(command), connection);
+  const result = await testConnection(connection, operator(command));
   io.out(json(result));
   if (result.ok) return 0;
   io.err(`${result.message}\n`);

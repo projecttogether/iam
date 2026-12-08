@@ -1,0 +1,1 @@
+ALTER TABLE "iam_connection" ADD COLUMN "check_attempted_at" timestamp with time zone DEFAULT NULL;
