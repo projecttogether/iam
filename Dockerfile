@@ -5,7 +5,7 @@
 #   migrate  apply database migrations (taking over a database of the Django version), then exit
 #   cli      operator commands, e.g. `cli settings list` (docs/deployment.md); also on the PATH
 
-FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS base
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/
@@ -39,7 +39,7 @@ FROM base AS prod-deps
 # optional peers (vitest, drizzle-kit, esbuild): the server needs none of them.
 RUN npm ci --omit=dev --omit=optional --workspace @iam/server --include-workspace-root=false --no-audit --no-fund
 
-FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS runtime
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
 # An unprivileged user, uid 10001 as in every earlier version of the image.
 RUN groupadd --gid 10001 iam && useradd --uid 10001 --gid iam --no-create-home --shell /usr/sbin/nologin iam
 ENV NODE_ENV=production \
