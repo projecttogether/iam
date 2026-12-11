@@ -26,7 +26,6 @@ import {
   people,
   providerGroups,
   tasks,
-  teams,
   workflows,
   type AuditEvent,
   type Connection,
@@ -48,6 +47,7 @@ import { adapterClassOf, buildAdapter, writesAutomatically } from "./connections
 import { maskEmail, notifyTasks, sendEmail } from "./email";
 import { fullName, loginName } from "./people";
 import { loadSettings } from "./settings";
+import { teamsOf } from "./teams";
 
 /**
  * Jobs and their tasks: one account change at one connection.
@@ -114,11 +114,7 @@ export async function loadJob(id: number): Promise<JobState | null> {
 }
 
 export async function accountSpecOf(person: Person): Promise<AccountSpec> {
-  let team = "";
-  if (person.teamId !== null) {
-    const [row] = await q().select({ name: teams.name }).from(teams).where(eq(teams.id, person.teamId));
-    team = row?.name ?? "";
-  }
+  const team = ((await teamsOf([person.id])).get(person.id) ?? []).map((row) => row.name).join(", ");
   let managerEmail = "";
   if (person.managerId !== null) {
     const [row] = await q()

@@ -3,7 +3,7 @@
 ## Desired access
 
 A person's **access profile** grants an account at each of its connections,
-with groups. The person's **team** adds the team's groups, but only at
+with groups. Each of the person's **teams** adds its groups, but only at
 connections where the profile grants an account. People who are planned,
 offboarding, offboarded or archived should have no access at all.
 
@@ -12,7 +12,7 @@ app adds and removes only managed groups; memberships it does not manage
 stay as they are in the connected app.
 
 The person page shows, per app, what the person should have (and whether a
-group comes from the profile or the team) next to the account the app last
+group comes from the profile or a team) next to the account the app last
 saw.
 
 ## Workflows and jobs
@@ -179,6 +179,11 @@ None of these change anything in a connected app.
   stay, marked missing, so the policy shows what broke. The app neither adds
   nor removes memberships of a missing group until an import lists it again:
   an answer that only seems empty must not strip people of their groups.
+  With the connection's Teams setting (Keycloak), the import also makes a
+  team of each group directly below that path, renames the team when its
+  group is renamed, and links a team made by hand with the same name. It
+  never deletes a team; these are this app's own records, so this happens in
+  read-only mode too.
 - **Account comparison** reads all accounts, links unlinked accounts to people
   by work email or username (only on a unique match, and never by username to
   an account whose email is not the person's work email), marks accounts it no
@@ -191,7 +196,8 @@ None of these change anything in a connected app.
   nothing: such an answer is more likely broken than true. "Compare
   accounts now" records it.
 - **People import** (Personio) creates planned people and updates names,
-  type, team, manager and dates. It never changes a work email, never
+  type, department, manager and dates. It does not put anyone in a team: the
+  person page offers an approver the team named like the department. It never changes a work email, never
   offboards anyone by itself (the end date does that through the schedule),
   and reports people the HR system no longer lists.
 

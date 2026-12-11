@@ -268,8 +268,21 @@ export const teams = pgTable(
       .notNull()
       .$default(() => ""),
     createdAt: stamp("created_at").notNull().$defaultFn(now),
+    /**
+     * The group this team was made from (a connection's Teams setting): the
+     * group import keeps the team's name and that group in step with it.
+     */
+    sourceGroupId: ref("source_group_id"),
   },
-  (t) => [unique("iam_team_name_key").on(t.name)],
+  (t) => [
+    unique("iam_team_name_key").on(t.name),
+    uniqueIndex("iam_team_source_group_id_key").on(t.sourceGroupId),
+    foreignKey({
+      name: "iam_team_source_group_id_fk_iam_providergroup_id",
+      columns: [t.sourceGroupId],
+      foreignColumns: [providerGroups.id],
+    }).onDelete("set null"),
+  ],
 );
 
 /** Members join these groups in every app where their access profile gives them an account. */
@@ -416,7 +429,13 @@ export const people = pgTable(
     managerId: ref("manager_id"),
     /** The HR system this person was imported from. */
     sourceConnectionId: ref("source_connection_id"),
+    /**
+     * Not used since people can be in several teams (`personTeams`); kept so
+     * the previous version still runs after a rollback.
+     */
     teamId: ref("team_id"),
+    /** The department the people import last read; it suggests a team. */
+    department: varchar("department", { length: 200 }).notNull().default(""),
     /**
      * An approver cancelled the last onboarding: the schedule does not start
      * it again until the start date or the access profile changes.
@@ -456,6 +475,30 @@ export const people = pgTable(
       columns: [t.teamId],
       foreignColumns: [teams.id],
     }).onDelete("set null"),
+  ],
+);
+
+/** The teams a person is in. Their groups apply as `teamGroups` says. */
+export const personTeams = pgTable(
+  "iam_person_teams",
+  {
+    id: id(),
+    personId: ref("person_id").notNull(),
+    teamId: ref("team_id").notNull(),
+  },
+  (t) => [
+    unique("iam_person_teams_person_id_team_id_key").on(t.personId, t.teamId),
+    index("iam_person_teams_team_id_idx").on(t.teamId),
+    foreignKey({
+      name: "iam_person_teams_person_id_fk_iam_person_id",
+      columns: [t.personId],
+      foreignColumns: [people.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "iam_person_teams_team_id_fk_iam_team_id",
+      columns: [t.teamId],
+      foreignColumns: [teams.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -892,6 +935,7 @@ export type AppSettings = typeof appSettings.$inferSelect;
 export type Connection = typeof connections.$inferSelect;
 export type ProviderGroup = typeof providerGroups.$inferSelect;
 export type Team = typeof teams.$inferSelect;
+export type PersonTeam = typeof personTeams.$inferSelect;
 export type AccessProfile = typeof accessProfiles.$inferSelect;
 export type ProfileGrant = typeof profileGrants.$inferSelect;
 export type Person = typeof people.$inferSelect;

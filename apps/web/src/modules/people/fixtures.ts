@@ -31,7 +31,9 @@ export function personDetail(overrides: Partial<PersonDetail> = {}): PersonDetai
     jobTitle: "Engineer",
     personType: "employee",
     status: "planned",
-    team: { id: 3, name: "Engineering" },
+    teams: [{ id: 3, name: "Engineering" }],
+    department: "",
+    suggestedTeams: [],
     manager: null,
     accessProfile: { id: 2, name: "Staff" },
     startDate: "2026-12-01",
@@ -60,7 +62,10 @@ export function personDetail(overrides: Partial<PersonDetail> = {}): PersonDetai
 }
 
 export const personOptions: PersonOptions = {
-  teams: [{ id: 3, name: "Engineering" }],
+  teams: [
+    { id: 4, name: "Design" },
+    { id: 3, name: "Engineering" },
+  ],
   profiles: [{ id: 2, name: "Staff", defaultFor: ["employee"] }],
   managers: [{ id: 9, name: "Grace Hopper" }],
 };

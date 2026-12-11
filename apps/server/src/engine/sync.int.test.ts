@@ -23,6 +23,7 @@ import {
   connections,
   jobs,
   people,
+  personTeams,
   providerGroups,
   syncRuns,
   teams,
@@ -53,6 +54,7 @@ import {
   SYNC_LOCK_ID,
 } from "./schedule";
 import { compareAccounts, importGroups, importPeople, importRecord } from "./sync";
+import { suggestedTeams } from "./teams";
 
 /** Port of tests/test_sync.py: group import, account comparison, drift, people import, the schedule's reads. */
 
@@ -357,13 +359,16 @@ describe("reads from connections", () => {
     let run = await importPeople(hr);
     expect(run.status, run.error).toBe("succeeded");
     const [ada] = await getDb().select().from(people).where(eq(people.sourceId, "42"));
-    expect([ada!.workEmail, ada!.teamId, ada!.managerId, ada!.accessProfileId, ada!.startDate]).toEqual([
+    expect([ada!.workEmail, ada!.department, ada!.managerId, ada!.accessProfileId, ada!.startDate]).toEqual([
       "ada@example.invalid",
-      team!.id,
+      "product",
       manager.id,
       staff!.id,
       start,
     ]);
+    // The department only suggests a team: an approver puts her in it.
+    expect(await getDb().select().from(personTeams).where(eq(personTeams.personId, ada!.id))).toEqual([]);
+    expect(await suggestedTeams(ada!)).toEqual([{ id: team!.id, name: "Product" }]);
     expect(ada!.status).toBe("planned");
     expect(await getDb().select().from(people).where(eq(people.sourceId, "43"))).toEqual([]);
     Object.assign(FAKE_HR.records[0]!, {

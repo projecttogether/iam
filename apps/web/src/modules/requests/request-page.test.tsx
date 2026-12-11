@@ -222,7 +222,7 @@ describe("approve page", () => {
     const click = userEvent.setup();
     renderPage(<ApproveRequestPage id={5} />);
     expect(await screen.findByLabelText(/First name/)).toHaveValue("Grace");
-    expect(screen.getByLabelText("Team")).toHaveValue("3");
+    expect(screen.getByRole("checkbox", { name: "Research" })).toBeChecked();
     expect(screen.getByLabelText("Manager")).toHaveValue("7");
     await click.type(screen.getByLabelText("Work email"), "grace@example.invalid");
     await click.click(screen.getByRole("button", { name: "Add person and approve" }));
@@ -233,7 +233,7 @@ describe("approve page", () => {
       workEmail: "grace@example.invalid",
       personalEmail: "grace@personal.example.invalid",
       personType: "intern",
-      teamId: 3,
+      teamIds: [3],
       managerId: 7,
       startDate: "2027-01-04",
       notes:

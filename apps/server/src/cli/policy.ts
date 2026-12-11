@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { accessProfiles, teams } from "../db/schema";
 import { q } from "../db/tx";
 import { operator } from "../engine/audit";
+import { takeMembersFromGroups } from "../engine/teams";
 import { AppError, parseWith } from "../http/errors";
 import {
   deleteProfile,
@@ -112,7 +113,8 @@ export async function runTeams(args: string[], io: Io): Promise<number> {
               : table(
                   rows.map((row) => [
                     `--id ${row.id}`,
-                    `${row.name}; ${row.memberCount} members; ${row.groups.length} groups`,
+                    `${row.name}; ${row.memberCount} members; ${row.groups.length} groups` +
+                      (row.source ? `; from ${row.source.connection}: ${row.source.label}` : ""),
                   ]),
                 ),
           );
@@ -144,8 +146,14 @@ export async function runTeams(args: string[], io: Io): Promise<number> {
         io.err(`${message}\n`);
         return;
       }
+      case "take-members": {
+        parseArgs(rest, { positionals: 0 });
+        const summary = await takeMembersFromGroups(operator("cli teams take-members"));
+        io.out(json(summary));
+        return;
+      }
       default:
-        unknownVerb(verb, ["list", "show", "apply", "remove"]);
+        unknownVerb(verb, ["list", "show", "apply", "remove", "take-members"]);
     }
   });
 }

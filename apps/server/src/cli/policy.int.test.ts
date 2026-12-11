@@ -49,7 +49,7 @@ const PERSON = {
   username: "",
   jobTitle: "",
   personType: "employee",
-  teamId: null,
+  teamIds: [],
   managerId: null,
   accessProfileId: null,
   startDate: "2020-01-06",
@@ -206,12 +206,12 @@ describe("cli groups, teams, profiles and people", () => {
     });
 
     const { id, status: _status, ...body } = form;
-    const saved = await cli(runPeople, ["apply", "--id", String(id)], { ...body, teamId: team.id });
+    const saved = await cli(runPeople, ["apply", "--id", String(id)], { ...body, teamIds: [team.id] });
     expect(saved.code, saved.err).toBe(0);
-    expect(JSON.parse(saved.out)).toMatchObject({ teamId: team.id });
+    expect(JSON.parse(saved.out)).toMatchObject({ teamIds: [team.id] });
     expect((await events("person.updated"))[0]).toMatchObject({
       actorLabel: "operator",
-      details: { command: `cli people apply --id ${id}`, fields: ["team"] },
+      details: { command: `cli people apply --id ${id}`, fields: ["teams"] },
     });
     expect((await cli(runPeople, ["show", "--id", String(id)])).out).toBe(saved.out);
     expect((await cli(runPeople, ["list"])).out).toBe(

@@ -570,6 +570,14 @@ export abstract class Adapter {
     return [];
   }
 
+  /**
+   * The group path whose direct subgroups the group import makes teams of
+   * (src/engine/teams.ts); empty when teams are made by hand.
+   */
+  teamRoot(): string {
+    return "";
+  }
+
   async findAccount(_spec: AccountSpec, _externalId = ""): Promise<ExternalAccount | null> {
     throw new Error("findAccount is not implemented");
   }
@@ -828,6 +836,7 @@ const READS: ReadonlySet<string> = new Set<string>([
   "supportsGroups",
   "supportsAccountListing",
   "removeGroupsOnDisable",
+  "teamRoot",
   // Reads. Some sign in first (an access token); none changes anything.
   "canTestConnection",
   "testConnection",

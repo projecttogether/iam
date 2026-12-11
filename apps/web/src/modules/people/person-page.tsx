@@ -96,7 +96,47 @@ function endDateSource(person: PersonDetail): string | null {
 
 const OFFBOARDED_STATUSES = new Set<PersonDetail["status"]>(["offboarding", "offboarded", "archived"]);
 
-function ProfileCard({ person }: { person: PersonDetail }) {
+/** The person's teams; an approver adds the one the department suggests. */
+function TeamsDetail({ person, canEdit }: { person: PersonDetail; canEdit: boolean }) {
+  const action = useAction();
+  return (
+    <Detail label="Teams">
+      <span className="grid gap-1">
+        <span>
+          {person.teams.length === 0
+            ? "—"
+            : person.teams.map((team, index) => (
+                <span key={team.id}>
+                  {index > 0 ? ", " : ""}
+                  <TextLink to={`/teams/${team.id}`}>{team.name}</TextLink>
+                </span>
+              ))}
+        </span>
+        {person.department ? (
+          <span className="text-muted-foreground text-sm">Department: {person.department}</span>
+        ) : null}
+        {canEdit
+          ? person.suggestedTeams.map((team) => (
+              <span key={team.id}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={action.isPending}
+                  onClick={() =>
+                    action.mutate({ path: `/people/${person.id}/teams`, body: { teamId: team.id } })
+                  }
+                >
+                  Add to {team.name}
+                </Button>
+              </span>
+            ))
+          : null}
+      </span>
+    </Detail>
+  );
+}
+
+function ProfileCard({ person, canEdit }: { person: PersonDetail; canEdit: boolean }) {
   const format = useFormatter();
   const date = (value: string | null) => (value ? format.date(value) : "—");
   const source = endDateSource(person);
@@ -115,6 +155,7 @@ function ProfileCard({ person }: { person: PersonDetail }) {
             "—"
           )}
         </Detail>
+        <TeamsDetail person={person} canEdit={canEdit} />
         <Detail label="Access profile">
           {person.accessProfile ? (
             <TextLink to={`/profiles/${person.accessProfile.id}`}>{person.accessProfile.name}</TextLink>
@@ -183,7 +224,7 @@ function AccessCard({ rows }: { rows: AccessRow[] }) {
   return (
     <Section
       title="Access"
-      description="What the access profile and team grant, next to the accounts the app last saw."
+      description="What the access profile and teams grant, next to the accounts the app last saw."
     >
       {rows.length === 0 ? (
         <Empty>No access granted and no accounts known.</Empty>
@@ -246,12 +287,12 @@ export function PersonPage({ id }: { id: number }) {
           <>
             {PERSON_TYPE_LABELS[person.personType]}
             {person.jobTitle ? ` · ${person.jobTitle}` : ""}
-            {person.team ? (
-              <>
+            {person.teams.map((team) => (
+              <span key={team.id}>
                 {" · "}
-                <TextLink to={`/teams/${person.team.id}`}>{person.team.name}</TextLink>
-              </>
-            ) : null}
+                <TextLink to={`/teams/${team.id}`}>{team.name}</TextLink>
+              </span>
+            ))}
           </>
         }
         actions={me.isApprover ? <Actions person={person} /> : null}
@@ -274,7 +315,7 @@ export function PersonPage({ id }: { id: number }) {
         </Alert>
       ) : null}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ProfileCard person={person} />
+        <ProfileCard person={person} canEdit={me.isApprover} />
         <Section title="Open work">
           <JobsTable jobs={person.openJobs} showPerson={false} />
         </Section>

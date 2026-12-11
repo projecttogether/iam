@@ -144,6 +144,7 @@ own client (docs/authentication.md).
 | Client ID | yes | The client from step 1. |
 | Client secret | yes | Its secret. |
 | Group root | no | Import only groups below this path, e.g. `/apps`. The root group itself is not imported. Empty imports every group. |
+| Teams | no | A group path, e.g. `/teams`. The group import also imports the groups below it and makes a team of each group directly below it (see Teams from groups). Empty: teams are made by hand. |
 | Username | no | Login name (the work email before @, or the person's username) or the full work email. |
 | Send setup email | no (on) | After creating a user, Keycloak emails a link to set a password. Needs a work email and the realm's email settings. |
 | Setup link valid for (hours) | no (72) | Lifespan of that link. |
@@ -168,6 +169,23 @@ own client (docs/authentication.md).
 - Disabling removes the managed group memberships, turns the user off and, if
   set, ends its sessions.
 - Account comparisons skip service-account users.
+
+**Teams from groups**
+
+With **Teams** set to e.g. `/teams`, each group directly below it is a team:
+`/teams/Design` makes the team Design, `/teams/Design/UX` makes none.
+
+- The group import makes the missing teams, renames a team when its group was
+  renamed, and links a team made by hand that has the group's name. The
+  team's name can only change in Keycloak.
+- The group is one of the team's groups, so members of the team join it here.
+  Add more groups to the team (e.g. its Google group) on the team page.
+- The import never deletes a team. A team whose group is gone keeps its
+  members; its group shows as no longer listed.
+- Starting members: `cli teams take-members` puts people in the teams of the
+  groups their Keycloak account is in now (docs/deployment.md). It only adds
+  and changes nothing in Keycloak. After that, approvers manage the members in
+  this app.
 
 ## Google Workspace
 
@@ -394,7 +412,7 @@ work. An attribute the credentials cannot read stays empty in this app.
 | API URL | no (`https://api.personio.de`) | Change only for a different Personio API host. |
 | Work email domains | no | Comma-separated. A Personio email outside these domains becomes the personal email. Empty: Personio's email is the work email. |
 | Person types | no | One line per value: `Personio value = employee`, `intern`, `freelancer`, `volunteer` or `external`. |
-| Team attribute | no (`department`) | The Personio attribute whose value names the team. |
+| Team attribute | no (`department`) | The Personio attribute kept as the person's department. |
 | List leavers for (days) | no (30) | People who left longer ago are no longer imported. |
 | Import people every (minutes) | no (60) | 0 imports only when started by hand. |
 
@@ -403,8 +421,9 @@ work. An attribute the credentials cannot read stays empty in this app.
 - Person type: a configured line for the employment type wins, then one for the
   position. Without a match: `internal` becomes employee, `external` becomes
   external, anything else becomes employee.
-- Team: matched by name (case-insensitive) to a team in this app. A name with
-  no matching team leaves the person's team as it is.
+- Department: kept as Personio has it. The import puts nobody in a team; the
+  person page offers an approver the team of the same name
+  (case-insensitive), as "Add to <team>".
 - Manager: the supervisor's email, or the work email of the supervisor's
   Personio record. Matched to a person by work email.
 - Private email, planned start date and supervisor custom attributes are found
@@ -428,7 +447,7 @@ work. An attribute the credentials cannot read stays empty in this app.
 - A record is matched by its Personio ID, or else to a person without a source
   that has the same work email. That person is then linked to Personio.
 - Names, personal email, job title, type, the start date, the dates above,
-  team and manager are updated. A work email is filled in only when the person has none; a
+  department and manager are updated. A work email is filled in only when the person has none; a
   differing work email is reported, never changed.
 - The import never offboards anyone. The schedule starts offboarding the day
   after a person's end date. People missing from Personio, and inactive people
