@@ -143,14 +143,16 @@ emails they send ([architecture.md](architecture.md#restarts-and-deploys)).
 2. **Access profiles:** one per kind of person, with the accounts and groups
    they get. Mark the default profile per person type.
 3. **Teams:** with the groups their members join. Or set the Keycloak
-   connection's **Teams** path, import its groups, and run
-   `cli teams take-members` for the starting members (docs/connections.md).
+   connection's **Teams** path and import its groups: that makes the teams
+   (docs/connections.md).
 4. **Accounts:** on each connection's page in Admin › Connections, run
    "Compare accounts now". It links existing accounts to people by work
    email or username and lists drift. An
    account whose username matches but whose email is someone else's stays
    unlinked.
-5. **People:** add them, or connect Personio to import them.
+5. **People:** add them, or connect Personio to import them. With a
+   **Teams** path: compare accounts again, so the accounts are linked, then
+   run `cli teams take-members` for the teams' starting members.
 6. **Admin › Settings:** onboarding lead time, automatic onboarding and
    offboarding, the daily removal limit, who gets task emails, and the person
    types other apps may request ([api.md](api.md)).
