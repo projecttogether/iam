@@ -137,6 +137,7 @@ export type PersonRow = {
   workEmail: string | null;
   personType: PersonType;
   status: PersonStatus;
+  /** The person's teams, by name; null: none. */
   team: string | null;
   accessProfile: string | null;
   startDate: string | null;
@@ -151,7 +152,7 @@ export type PersonOptions = {
 
 export type AccessRow = {
   connection: Ref;
-  /** What profile and team grant there; null: no access. */
+  /** What profile and teams grant there; null: no access. */
   grant: { groups: { label: string; reasons: string[] }[] } | null;
   account: { label: string; status: AccountStatus; observedAt: string | null } | null;
 };
@@ -168,7 +169,11 @@ export type PersonDetail = {
   jobTitle: string;
   personType: PersonType;
   status: PersonStatus;
-  team: Ref | null;
+  teams: Ref[];
+  /** The department the people import read; empty for people added here. */
+  department: string;
+  /** Teams named like the department that the person is not in. */
+  suggestedTeams: Ref[];
   manager: Ref | null;
   accessProfile: Ref | null;
   startDate: string | null;
@@ -232,7 +237,7 @@ export const personInputSchema = z
     username: trimmed(150),
     jobTitle: trimmed(200),
     personType: z.enum(PERSON_TYPES as [PersonType, ...PersonType[]], "Select a valid choice."),
-    teamId: idField,
+    teamIds: z.array(z.number().int().positive()).max(500),
     managerId: idField,
     accessProfileId: idField,
     startDate: dateField,
@@ -252,6 +257,9 @@ export type PersonInput = z.input<typeof personInputSchema>;
 
 export const startWorkflowSchema = z.object({ reason: z.string().max(300).optional() });
 
+/** Adds a person to one team (the suggested one). */
+export const addToTeamSchema = z.object({ teamId: z.number().int().positive() });
+
 export const WORKFLOW_KINDS = Object.keys(WORKFLOW_KIND_LABELS) as WorkflowKind[];
 
 // -- teams and access profiles -----------------------------------------------------------
@@ -267,18 +275,23 @@ export type GroupConnection = {
   groups: { id: number; label: string }[];
 };
 
+/** The group a team is made from (a connection's Teams setting). */
+export type TeamSource = { id: number; label: string; connection: string; missing: boolean };
+
 export type TeamRow = {
   id: number;
   name: string;
   description: string;
   memberCount: number;
   groups: { label: string; connection: string }[];
+  source: TeamSource | null;
 };
 
 export type TeamDetail = {
   id: number;
   name: string;
   description: string;
+  source: TeamSource | null;
   members: { id: number; name: string; status: PersonStatus; accessProfile: string | null }[];
   groups: { id: number; label: string; connection: string; missing: boolean }[];
   groupIds: number[];
@@ -309,6 +322,7 @@ export type ProfileDetail = {
     connection: Ref & { enabled: boolean };
     groups: { id: number; label: string; missing: boolean }[];
   }[];
+  /** `team`: the person's teams, by name. */
   people: { id: number; name: string; status: PersonStatus; team: string | null }[];
 };
 

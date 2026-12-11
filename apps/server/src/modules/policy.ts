@@ -8,12 +8,14 @@ import {
   type ProfileRow,
   type TeamDetail,
   type TeamRow,
+  type TeamSource,
 } from "@iam/shared/api/iam";
 import { PERSON_TYPE_LABELS, type PersonType } from "@iam/shared/labels";
 import {
   accessProfiles,
   connections,
   people,
+  personTeams,
   profileGrantGroups,
   profileGrants,
   providerGroups,
@@ -30,6 +32,7 @@ import { record, type Operator } from "../engine/audit";
 import { adapterClassOf, isProvisioning, supportsGroups } from "../engine/connections";
 import { fullName } from "../engine/people";
 import { groupLabel } from "../engine/policy";
+import { teamNames, teamsOf } from "../engine/teams";
 
 /**
  * Teams and access profiles: the policy that decides desired access. The
@@ -103,7 +106,7 @@ export async function teamList(): Promise<TeamRow[]> {
   const rows = await q()
     .select({
       team: teams,
-      memberCount: sql<number>`(select count(*) from "iam_person" as member where member.team_id = "iam_team"."id")`,
+      memberCount: sql<number>`(select count(*) from "iam_person_teams" as member where member.team_id = "iam_team"."id")`,
     })
     .from(teams)
     .orderBy(asc(teams.name));
@@ -121,9 +124,28 @@ export async function teamList(): Promise<TeamRow[]> {
       description: team.description,
       memberCount: Number(memberCount),
       groups: await labelsOf(own.map((row) => ({ connectionId: row.group.connectionId, group: row.group }))),
+      source: await sourceOf(team.sourceGroupId),
     });
   }
   return body;
+}
+
+/** The group a team is made from, if any. */
+async function sourceOf(groupId: number | null): Promise<TeamSource | null> {
+  if (groupId === null) return null;
+  const [row] = await q()
+    .select({ group: providerGroups, connection: connections.name })
+    .from(providerGroups)
+    .innerJoin(connections, eq(connections.id, providerGroups.connectionId))
+    .where(eq(providerGroups.id, groupId));
+  return row
+    ? {
+        id: row.group.id,
+        label: groupLabel(row.group),
+        connection: row.connection,
+        missing: row.group.missing,
+      }
+    : null;
 }
 
 router.get("/teams", async (c) => {
@@ -136,9 +158,10 @@ export async function teamDetail(id: number): Promise<TeamDetail> {
   if (!team) throw notFound();
   const members = await q()
     .select({ person: people, profile: accessProfiles.name })
-    .from(people)
+    .from(personTeams)
+    .innerJoin(people, eq(people.id, personTeams.personId))
     .leftJoin(accessProfiles, eq(accessProfiles.id, people.accessProfileId))
-    .where(and(eq(people.teamId, team.id), ne(people.status, "archived")))
+    .where(and(eq(personTeams.teamId, team.id), ne(people.status, "archived")))
     .orderBy(asc(people.lastName), asc(people.firstName));
   const groups = await q()
     .select({ group: providerGroups, connection: connections.name })
@@ -151,6 +174,7 @@ export async function teamDetail(id: number): Promise<TeamDetail> {
     id: team.id,
     name: team.name,
     description: team.description,
+    source: await sourceOf(team.sourceGroupId),
     members: members.map(({ person, profile }) => ({
       id: person.id,
       name: fullName(person),
@@ -184,6 +208,15 @@ export async function saveTeam(
     .where(and(eq(teams.name, input.name), id ? ne(teams.id, id) : undefined))
     .limit(1);
   if (taken.length > 0) throw validationError({ name: "Team with this Name already exists." });
+  const [current] = id === null ? [] : await q().select().from(teams).where(eq(teams.id, id));
+  const source = await sourceOf(current?.sourceGroupId ?? null);
+  if (source && current && input.name !== current.name) {
+    throw validationError({
+      name: `The name comes from the group ${source.label} at ${source.connection}. Rename the group there.`,
+    });
+  }
+  // The group a team is made from stays one of its groups.
+  const groupIds = source ? [...new Set([...input.groupIds, source.id])] : input.groupIds;
   return atomic(async () => {
     let teamId = id;
     if (teamId === null) {
@@ -198,7 +231,7 @@ export async function saveTeam(
         .set({ name: input.name, description: input.description })
         .where(eq(teams.id, teamId));
     }
-    const groups = await groupsById(input.groupIds);
+    const groups = await groupsById(groupIds);
     await q().delete(teamGroups).where(eq(teamGroups.teamId, teamId));
     if (groups.length > 0) {
       await q()
@@ -309,12 +342,12 @@ export async function profileDetail(id: number): Promise<ProfileDetail> {
   const [profile] = await q().select().from(accessProfiles).where(eq(accessProfiles.id, id));
   if (!profile) throw notFound();
   const members = await q()
-    .select({ person: people, team: teams.name })
+    .select({ person: people })
     .from(people)
-    .leftJoin(teams, eq(teams.id, people.teamId))
     .where(and(eq(people.accessProfileId, profile.id), ne(people.status, "archived")))
     .orderBy(asc(people.lastName), asc(people.firstName))
     .limit(200);
+  const memberships = await teamsOf(members.map((row) => row.person.id));
   const body: ProfileDetail = {
     id: profile.id,
     name: profile.name,
@@ -324,11 +357,11 @@ export async function profileDetail(id: number): Promise<ProfileDetail> {
       connection: { id: row.connection.id, name: row.connection.name, enabled: row.connection.enabled },
       groups: row.groups.map((group) => ({ id: group.id, label: groupLabel(group), missing: group.missing })),
     })),
-    people: members.map(({ person, team }) => ({
+    people: members.map(({ person }) => ({
       id: person.id,
       name: fullName(person),
       status: person.status,
-      team,
+      team: teamNames(memberships.get(person.id)),
     })),
   };
   return body;

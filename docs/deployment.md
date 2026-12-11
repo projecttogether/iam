@@ -142,13 +142,17 @@ emails they send ([architecture.md](architecture.md#restarts-and-deploys)).
    the policy is ready; while a connection is off, changes there become tasks.
 2. **Access profiles:** one per kind of person, with the accounts and groups
    they get. Mark the default profile per person type.
-3. **Teams:** with the groups their members join.
+3. **Teams:** with the groups their members join. Or set the Keycloak
+   connection's **Teams** path and import its groups: that makes the teams
+   (docs/connections.md).
 4. **Accounts:** on each connection's page in Admin › Connections, run
    "Compare accounts now". It links existing accounts to people by work
    email or username and lists drift. An
    account whose username matches but whose email is someone else's stays
    unlinked.
-5. **People:** add them, or connect Personio to import them.
+5. **People:** add them, or connect Personio to import them. With a
+   **Teams** path: compare accounts again, so the accounts are linked, then
+   run `cli teams take-members` for the teams' starting members.
 6. **Admin › Settings:** onboarding lead time, automatic onboarding and
    offboarding, the daily removal limit, who gets task emails, and the person
    types other apps may request ([api.md](api.md)).
@@ -195,12 +199,13 @@ settings list`. `cli help` lists every command.
 | `cli teams show --id <id>` | A team's edit form as JSON (`name`, `description`, `groupIds`): the body for `apply`, with the groups' names to read. |
 | `cli teams apply [--id <id>]` | Saves a team from the body on stdin; without `--id`, adds one. |
 | `cli teams remove --id <id>` | Deletes a team. |
+| `cli teams take-members` | Puts people in the teams made from groups (the Keycloak connection's Teams setting) whose group their account is in now. Reads the connected app; only adds. Prints what it added and the accounts it could not read. |
 | `cli profiles list [--json]` | The access profiles: ID, name, people, connections, default for. |
 | `cli profiles show --id <id>` | A profile's edit form as JSON (`name`, `description`, `defaultFor`, `grants` with `connectionId` and `groupIds`). |
 | `cli profiles apply [--id <id>]` | Saves an access profile from the body on stdin; without `--id`, adds one. |
 | `cli profiles remove --id <id>` | Deletes an access profile that nobody has. |
 | `cli people …` | Print personal data: run them with `docker compose exec -T web cli people …`, since Docker keeps what `run` prints in its log. |
-| `cli people list [--json]` | Everyone not archived: ID, name, work email, person type, status, team, access profile. |
+| `cli people list [--json]` | Everyone not archived: ID, name, work email, person type, status, teams, access profile. |
 | `cli people show --id <id>` | A person's edit form as JSON: the body for `apply --id`. |
 | `cli people apply [--id <id>]` | Saves a person from the body on stdin; without `--id`, adds one. An empty `accessProfileId` takes the default profile of the person type. |
 | `cli people start <kind> --id <id>` | Starts `onboarding`, `access_update` or `offboarding`, as the person's page does. |

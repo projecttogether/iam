@@ -10,7 +10,6 @@ import {
   people,
   providerGroups,
   syncRuns,
-  teams,
   type Connection,
   type Person,
   type SyncKind,
@@ -24,6 +23,7 @@ import { record, userIdOf, type Operator } from "./audit";
 import { adapterClassOf, buildAdapter, kindOf } from "./connections";
 import { fullName } from "./people";
 import { desiredAccess } from "./policy";
+import { teamsFromGroups } from "./teams";
 
 /**
  * Reads from connections: group import, account comparison and people
@@ -182,7 +182,10 @@ export async function importGroups(connection: Connection, actor: Actor = null):
       gone = missing.length;
       await q().update(connections).set({ groupsSyncedAt: now }).where(eq(connections.id, connection.id));
     });
-    return { groups: seen.size, created, updated, missing: gone };
+    const summary: Record<string, unknown> = { groups: seen.size, created, updated, missing: gone };
+    const teamRoot = adapter.teamRoot();
+    if (teamRoot) summary.teams = await teamsFromGroups(connection, teamRoot);
+    return summary;
   });
 }
 
@@ -348,6 +351,7 @@ const IMPORTED_FIELDS = [
   "contractEndDate",
   "terminationDate",
   "lastDayAtWork",
+  "department",
 ] as const;
 const FIELD_NAMES: Record<string, string> = {
   firstName: "first_name",
@@ -360,10 +364,10 @@ const FIELD_NAMES: Record<string, string> = {
   contractEndDate: "contract_end_date",
   terminationDate: "termination_date",
   lastDayAtWork: "last_day_at_work",
+  department: "department",
 };
 
-const iexact = (column: typeof people.workEmail | typeof teams.name, value: string) =>
-  sql`lower(${column}) = lower(${value})`;
+const iexact = (column: typeof people.workEmail, value: string) => sql`lower(${column}) = lower(${value})`;
 
 /** Imports one HR record; importPeople runs each in its own transaction (exported for tests). */
 export async function importRecord(
@@ -404,10 +408,9 @@ export async function importRecord(
     contractEndDate: item.contractEndDate,
     terminationDate: item.terminationDate,
     lastDayAtWork: item.lastDayAtWork,
+    // Suggests a team; an approver puts the person in it (src/engine/teams.ts).
+    department: (item.team || "").trim().slice(0, 200),
   };
-  const [team] = item.team
-    ? await q().select().from(teams).where(iexact(teams.name, item.team)).orderBy(asc(teams.name)).limit(1)
-    : [];
   const [manager] = item.managerEmail
     ? await q()
         .select()
@@ -435,7 +438,6 @@ export async function importRecord(
       .values({
         ...values,
         workEmail: email || null,
-        teamId: team?.id ?? null,
         managerId: manager?.id ?? null,
         accessProfileId: profile,
         sourceConnectionId: connection.id,
@@ -459,10 +461,6 @@ export async function importRecord(
       changed[FIELD_NAMES[name]!] = [String(before ?? ""), String(after ?? "")];
       Object.assign(update, { [name]: after });
     }
-  }
-  if (team !== undefined && person.teamId !== team.id) {
-    changed.team = [await teamName(person.teamId), team.name];
-    update.teamId = team.id;
   }
   if (manager !== undefined && manager.id !== person.id && person.managerId !== manager.id) {
     changed.manager = [await personName(person.managerId), fullName(manager)];
@@ -500,12 +498,6 @@ export async function importRecord(
 export async function defaultProfileFor(personType: string): Promise<number | null> {
   const profiles = await q().select().from(accessProfiles).orderBy(asc(accessProfiles.name));
   return profiles.find((profile) => (profile.defaultFor ?? []).includes(personType))?.id ?? null;
-}
-
-async function teamName(id: number | null): Promise<string> {
-  if (id === null) return "";
-  const [row] = await q().select({ name: teams.name }).from(teams).where(eq(teams.id, id));
-  return row?.name ?? "";
 }
 
 async function personName(id: number | null): Promise<string> {

@@ -167,7 +167,7 @@ try {
   await page.getByLabel("Last name").fill(`Hopper ${RUN}`);
   await page.getByLabel("Work email").fill(WORK_EMAIL);
   await page.getByLabel("Personal email").fill(`${LOGIN}@personal.example.invalid`);
-  await page.getByLabel("Team").selectOption({ label: `Product ${RUN}` });
+  await page.getByRole("group", { name: "Teams" }).getByLabel(`Product ${RUN}`, { exact: true }).check();
   await page.getByLabel("Access profile").selectOption({ label: `Staff ${RUN}` });
   await page.getByRole("button", { name: "Save" }).click();
   await page.waitForURL(/\/people\/\d+$/);

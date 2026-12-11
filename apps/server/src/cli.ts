@@ -38,6 +38,7 @@ const HELP = `IAM operator commands. On a server: docker compose run --rm -T mig
   teams show --id <id>                       a team's edit form, as JSON: the body for apply
   teams apply [--id <id>]                    save a team from the JSON body on stdin; without --id: add one
   teams remove --id <id>                     delete a team
+  teams take-members                         put people in the teams made from groups their account is in now (adds only)
   profiles list|show|apply|remove            the same for access profiles
   people list [--json]                       everyone not archived: ID, name, email, type, status, team, profile
   people show --id <id>                      a person's edit form, as JSON: the body for apply

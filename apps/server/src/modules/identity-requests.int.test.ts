@@ -50,7 +50,7 @@ const PERSON_FORM = {
   username: "",
   jobTitle: "",
   personType: "intern",
-  teamId: null,
+  teamIds: [],
   managerId: null,
   accessProfileId: null,
   startDate: "2027-01-04",

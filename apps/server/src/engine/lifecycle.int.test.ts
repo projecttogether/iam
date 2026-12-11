@@ -12,6 +12,7 @@ import {
   connections,
   jobs,
   people,
+  personTeams,
   profileGrantGroups,
   profileGrants,
   providerGroups,
@@ -303,7 +304,7 @@ describe("workflows, jobs and tasks (test_lifecycle.py)", () => {
     await runAll();
     const account = await accountOf(person.id);
     STORE.accounts.get(account.externalId)!.groups.add("unmanaged");
-    await setPerson(person.id, { teamId: null });
+    await getDb().delete(personTeams).where(eq(personTeams.personId, person.id));
     await startWorkflow(person.id, "access_update");
     await runAll();
     expect(STORE.accounts.get(account.externalId)!.groups).toEqual(new Set(["g-staff", "unmanaged"]));

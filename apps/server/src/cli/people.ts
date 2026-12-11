@@ -1,11 +1,12 @@
 import { asc, eq, ne } from "drizzle-orm";
 import { personInputSchema, WORKFLOW_KINDS } from "@iam/shared/api/iam";
 import { WORKFLOW_KIND_LABELS } from "@iam/shared/labels";
-import { accessProfiles, people, teams, type WorkflowKind } from "../db/schema";
+import { accessProfiles, people, type WorkflowKind } from "../db/schema";
 import { q } from "../db/tx";
 import { operator } from "../engine/audit";
 import { LifecycleError, startWorkflow } from "../engine/lifecycle";
 import { fullName } from "../engine/people";
+import { teamIdsOf, teamNames, teamsOf } from "../engine/teams";
 import { AppError, parseWith } from "../http/errors";
 import { addPerson, cleanPerson, personOr404, updatePerson } from "../modules/people";
 import { idOption, json, parseArgs, readJsonBody, run, UsageError, type Io } from "./command";
@@ -33,19 +34,19 @@ async function found<T>(id: number, work: () => Promise<T>): Promise<T> {
 /** Everyone not archived, with team and access profile by name. */
 async function rows() {
   const selected = await q()
-    .select({ person: people, team: teams.name, profile: accessProfiles.name })
+    .select({ person: people, profile: accessProfiles.name })
     .from(people)
-    .leftJoin(teams, eq(teams.id, people.teamId))
     .leftJoin(accessProfiles, eq(accessProfiles.id, people.accessProfileId))
     .where(ne(people.status, "archived"))
     .orderBy(asc(people.lastName), asc(people.firstName), asc(people.id));
-  return selected.map(({ person, team, profile }) => ({
+  const memberships = await teamsOf(selected.map((row) => row.person.id));
+  return selected.map(({ person, profile }) => ({
     id: person.id,
     name: fullName(person),
     workEmail: person.workEmail,
     personType: person.personType,
     status: person.status,
-    team,
+    team: teamNames(memberships.get(person.id)),
     accessProfile: profile,
     startDate: person.startDate,
     endDate: person.endDate,
@@ -65,7 +66,7 @@ async function personForm(id: number) {
     username: person.username,
     jobTitle: person.jobTitle,
     personType: person.personType,
-    teamId: person.teamId,
+    teamIds: await teamIdsOf(person.id),
     managerId: person.managerId,
     accessProfileId: person.accessProfileId,
     startDate: person.startDate ?? "",

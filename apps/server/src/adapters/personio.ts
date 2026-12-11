@@ -376,7 +376,7 @@ export class PersonioAdapter extends Adapter {
   static override readonly label = "Personio";
   static override readonly kind = AdapterKind.HR_SOURCE;
   static override readonly description =
-    "Imports people from Personio: names, emails, team, manager, start and end dates. " +
+    "Imports people from Personio: names, emails, department, manager, start and end dates. " +
     "Read only; nothing is written to Personio.";
   static override readonly supportsWrite = false;
   static override readonly supportsAccountListing = false;
@@ -403,7 +403,9 @@ export class PersonioAdapter extends Adapter {
     }),
     field("team_attribute", "Team attribute", {
       default: "department",
-      help: "The Personio attribute whose value names the team, e.g. department.",
+      help:
+        "The Personio attribute kept as the person's department, e.g. department. " +
+        "An approver is offered the team of that name.",
     }),
     field("include_inactive_days", "List leavers for (days)", {
       kind: "int",
